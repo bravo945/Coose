@@ -26,6 +26,11 @@ class Config:
     panel_password_env: str = "COOSE_PANEL_PASSWORD"
     ai_tasks: dict | None = None  # [ai.tasks.<task>] overrides: model, effort, thinking
     action_passes: int = 2
+    public_url: str = ""
+    oidc_issuer: str = ""  # empty: passwords only
+    oidc_client_id: str = ""
+    oidc_client_secret_env: str = "COOSE_OIDC_CLIENT_SECRET"
+    oidc_button: str = "Log in with SSO"
 
     def ai_defaults(self):
         """The server-wide AI settings every story starts from (see aisettings.py)."""
@@ -46,6 +51,9 @@ class Config:
     def secret_key(self) -> str | None:
         return os.environ.get(self.secret_key_env) or None
 
+    def oidc_client_secret(self) -> str | None:
+        return os.environ.get(self.oidc_client_secret_env) or None
+
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
         """Load the config file. Missing file or keys fall back to defaults."""
@@ -58,6 +66,7 @@ class Config:
         server = raw.get("server", {})
         ai = raw.get("ai", {})
         panel = raw.get("panel", {})
+        login = _login(raw.get("login", {}))
         return cls(
             host=server.get("host", "127.0.0.1"),
             port=int(server.get("port", 8000)),
@@ -73,7 +82,19 @@ class Config:
             panel_password_env=panel.get("password_env", "COOSE_PANEL_PASSWORD"),
             ai_tasks=dict(ai.get("tasks", {}) or {}),
             action_passes=_passes(ai.get("action_passes", 2)),
+            public_url=login.get("public_url", "").rstrip("/"),
+            oidc_issuer=login.get("issuer", ""),
+            oidc_client_id=login.get("client_id", ""),
+            oidc_client_secret_env=login.get("client_secret_env", "COOSE_OIDC_CLIENT_SECRET"),
+            oidc_button=login.get("button", "Log in with SSO"),
         )
+
+
+def _login(login: dict) -> dict:
+    missing = [k for k in ("issuer", "client_id", "public_url") if not login.get(k)]
+    if login.get("issuer") and missing:
+        raise ValueError(f"[login] in coose.toml also needs: {', '.join(missing)}")
+    return login
 
 
 def _passes(value) -> int:

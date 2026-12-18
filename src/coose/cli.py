@@ -93,7 +93,29 @@ def account_password(
 def account_list() -> None:
     """List all accounts."""
     names = accounts.list_accounts(_conn())
-    typer.echo("\n".join(names) if names else "No accounts yet.")
+    links = accounts.sso_links(_conn())
+    lines = [f"{n} (login provider: {links[n]})" if n in links else n for n in names]
+    typer.echo("\n".join(lines) if lines else "No accounts yet.")
+
+
+@account_app.command("link")
+def account_link(username: str, sso_name: str) -> None:
+    """Let the login provider's user SSO_NAME log in as USERNAME."""
+    try:
+        accounts.link_sso(_conn(), username, sso_name)
+    except accounts.AccountError as e:
+        _fail(str(e))
+    typer.echo(f"'{sso_name}' can now log in as '{username}'.")
+
+
+@account_app.command("unlink")
+def account_unlink(username: str) -> None:
+    """Forget who USERNAME belongs to at the login provider. Someone with the same name there can link again."""
+    try:
+        accounts.unlink_sso(_conn(), username)
+    except accounts.AccountError as e:
+        _fail(str(e))
+    typer.echo(f"'{username}' is no longer linked to the login provider.")
 
 
 # --- Story admins -------------------------------------------------------------

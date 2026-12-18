@@ -57,3 +57,16 @@ action_passes = 2
 # [ai.tasks.question]
 # model = "claude-sonnet-5-5"
 # effort = "low"
+
+# Optional: let players log in through an OpenID Connect provider such as
+# Authentik. Passwords keep working. Nobody gets an account this way: a login
+# uses the account with the same name, or the one you chose with
+# `coose account link <account> <name at the provider>`.
+# Only use a provider where people can't change their own username.
+# Register this redirect address there: <public_url>/login/oidc/callback
+# [login]
+# issuer = "https://auth.example.com/application/o/coose/"
+# client_id = "..."
+# client_secret_env = "COOSE_OIDC_CLIENT_SECRET"
+# public_url = "https://coose.example.com"
+# button = "Log in with SSO"

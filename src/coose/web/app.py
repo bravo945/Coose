@@ -23,6 +23,7 @@ from .. import accounts, admin, aisettings, controls, db, game, rounds, stories
 from ..config import Config
 from ..narrator import (RECENT_MESSAGES, AuthorResult, ClaudeNarrator, Narrator, NarratorError, NewCharacter, Scene,
                         describe_people, format_minutes, load_premise)
+from . import sso as sso_login
 from .live import Hub
 
 log = logging.getLogger(__name__)
@@ -33,7 +34,7 @@ MAX_PROMPT_CHARS = 4000
 
 
 def create_app(config: Config, secret_key: str | None = None, narrator: Narrator | None = None,
-               run_scheduler: bool = False) -> FastAPI:
+               run_scheduler: bool = False, sso_transport=None) -> FastAPI:
     app = FastAPI(title="Coose", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(
         SessionMiddleware,
@@ -45,6 +46,9 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
     )
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
+    sso = sso_login.from_config(config, sso_transport)
+    templates.env.globals["sso_button"] = sso.button if sso else None
+
     def record_usage(record: dict) -> None:
         c = conn()
         try:
@@ -205,6 +209,33 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
         request.session.clear()
         request.session["user"] = user
         return to("/")
+
+    if sso:
+        def sso_failed(request: Request, status_code: int, error: str):
+            return render(request, "login.html", status_code=status_code, error=error)
+
+        @app.get("/login/oidc")
+        async def login_sso(request: Request):
+            try:
+                return await sso.start(request)
+            except sso_login.SSOError as e:
+                log.warning("Single sign-on: %s", e)
+                return sso_failed(request, 502, "The login service can't be reached. Use your Coose password, or try later.")
+
+        @app.get(sso_login.CALLBACK_PATH)
+        async def login_sso_callback(request: Request):
+            try:
+                issuer, subject, name = await sso.finish(request)
+            except sso_login.SSOError as e:
+                log.warning("Single sign-on: %s", e)
+                return sso_failed(request, 401, "That login didn't go through. Please try again.")
+            user = accounts.authenticate_sso(conn(), issuer, subject, name)
+            if not user:
+                log.warning("Single sign-on: no account for %r", name)
+                return sso_failed(request, 403, "You don't have a Coose account yet. Ask the server's host for one.")
+            request.session.clear()
+            request.session["user"] = user
+            return to("/")
 
     @app.post("/logout")
     def logout(request: Request):
