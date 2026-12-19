@@ -450,6 +450,10 @@ def recent_messages(conn: sqlite3.Connection, character_id: int, limit: int = 20
     return [Message(r["id"], r["kind"], r["username"], r["text"], r["world_minutes"]) for r in rows]
 
 
+def message_count(conn: sqlite3.Connection, character_id: int) -> int:
+    return conn.execute("SELECT COUNT(*) FROM messages WHERE character_id = ?", (character_id,)).fetchone()[0]
+
+
 # --- Needs ------------------------------------------------------------------
 
 NEED_BANDS = ((0.5, "fine"), (0.75, "getting low"), (1.0, "urgent"))

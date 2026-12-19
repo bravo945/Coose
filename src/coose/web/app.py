@@ -132,9 +132,13 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
     def live_context(story, sconn, character: game.Character) -> dict:
         """Everything on the play page that can change while it's open."""
         settings = story.game_settings()
+        messages = game.recent_messages(sconn, character.id)
         return dict(
             character=character,
-            messages=game.recent_messages(sconn, character.id),
+            messages=messages,
+            # How many older messages sit above the first one shown, so each entry keeps its tint
+            # as the list scrolls past its limit.
+            message_offset=game.message_count(sconn, character.id) - len(messages),
             nearby=nearby(story.name, sconn, character),
             world_time=game.world_time(sconn, settings),
             round_number=rounds.current_round(sconn),
