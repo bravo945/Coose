@@ -21,7 +21,9 @@ Premise behind its own cache breakpoint, so a new addition doesn't rewrite
 the whole Premise. The scene (character, chat, world state) is cached for a
 few minutes too, so the Author and witness passes read it instead of paying
 for it again. Which model runs each task, and how hard it thinks, comes from
-the story's AI settings (aisettings.py).
+the story's AI settings (aisettings.py). A task set to an `ollama:<name>`
+model goes to Ollama Cloud instead of the Claude API; Ollama has no prompt
+cache to manage, so it simply gets the same system prompt as plain text.
 """
 
 from __future__ import annotations
@@ -424,12 +426,18 @@ FALLBACK_MODELS = ("claude-fable-5-2", "claude-fable-5-1", "claude-fable-5", "cl
 ONLY = "Fill in only the `{field}` part of your reply; every other part is null."
 
 
+OLLAMA_TIMEOUT = 300  # seconds; big cloud models can take a while on a long Premise
+OLLAMA_MAX_TOKENS = 16000
+
+
 class ClaudeNarrator:
-    """Runs the passes on the Claude API."""
+    """Runs the passes on the Claude API, or on Ollama Cloud for `ollama:` models."""
 
     def __init__(self, model: str, effort: str, api_key_env: str,
                  usage_log: Callable[[dict], None] | None = None, cache_ttl: str = "1h",
-                 profile: Callable[[], aisettings.Profile] | None = None):
+                 profile: Callable[[], aisettings.Profile] | None = None,
+                 ollama_key: Callable[[], str | None] | None = None, ollama_host: str = "https://ollama.com",
+                 ollama_transport=None):
         self.model = model
         self.effort = effort
         self.cache_ttl = cache_ttl
@@ -438,6 +446,10 @@ class ClaudeNarrator:
         # Which model and effort each task uses; by default the same for all.
         self.profile = profile or (lambda: aisettings.defaults(model, effort))
         self._client = None
+        # Read fresh for every Ollama call, so a token pasted into the panel applies at once.
+        self.ollama_key = ollama_key or (lambda: os.environ.get("OLLAMA_API_KEY"))
+        self.ollama_host = ollama_host.rstrip("/")
+        self._ollama_transport = ollama_transport  # tests swap in a fake
 
     def _client_or_error(self):
         if self._client is None:
@@ -493,9 +505,11 @@ class ClaudeNarrator:
 
     def _request(self, label: str, task: str, premise: PremiseText, messages: list[dict]) -> str:
         """Send one request and return the reply's text."""
+        settings = self.profile().for_task(task)
+        if aisettings.is_ollama(settings.model):
+            return self._ollama_request(label, task, settings, premise, messages)
         import anthropic
 
-        settings = self.profile().for_task(task)
         kwargs = dict(
             model=settings.model,
             max_tokens=16000,
@@ -534,6 +548,73 @@ class ClaudeNarrator:
         if response.stop_reason == "max_tokens":
             raise NarratorError("the narrator's reply ran too long")
         return "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
+
+    def _ollama_request(self, label: str, task: str, settings: aisettings.TaskSettings, premise: PremiseText,
+                        messages: list[dict]) -> str:
+        """One request to Ollama Cloud's chat API. Returns the reply's text."""
+        import httpx
+
+        key = self.ollama_key()
+        if not key:
+            raise NarratorError("no Ollama Cloud token is set; the owner can paste one in the panel or run "
+                                "`coose ai ollama-key`")
+        model = settings.model[len(aisettings.OLLAMA_PREFIX):]
+        system = "\n\n".join(b["text"] for b in self._system(premise))
+        chat = [{"role": "system", "content": system}]
+        for m in messages:
+            content = m["content"]
+            if not isinstance(content, str):
+                content = "\n\n".join(b.get("text", "") for b in content)
+            chat.append({"role": m["role"], "content": content})
+        body = {"model": model, "messages": chat, "stream": False, "format": "json",
+                "options": {"num_predict": OLLAMA_MAX_TOKENS}}
+        think = ollama_think(model, settings)
+        if think is not None:
+            body["think"] = think
+        started = time.monotonic()
+        try:
+            with httpx.Client(base_url=self.ollama_host, timeout=OLLAMA_TIMEOUT, transport=self._ollama_transport,
+                              headers={"Authorization": f"Bearer {key}"}) as client:
+                response = client.post("/api/chat", json=body)
+        except httpx.TimeoutException:
+            raise NarratorError("Ollama Cloud took too long to answer; try again") from None
+        except httpx.HTTPError:
+            raise NarratorError("the server couldn't reach Ollama Cloud") from None
+        if response.status_code in (401, 403):
+            raise NarratorError("Ollama Cloud refused the token; the owner can set a new one with "
+                                "`coose ai ollama-key`") from None
+        if response.status_code == 429:
+            raise NarratorError("Ollama Cloud's usage limit was reached; try again later") from None
+        if response.status_code >= 400:
+            detail = ollama_error_detail(response)
+            log.warning("Ollama Cloud error %s on the %s pass (%s): %s", response.status_code, label, model, detail)
+            if response.status_code in (400, 404):
+                raise NarratorError(f"Ollama Cloud refused the request ({detail}). Using {settings.model} for "
+                                    f"{task}; the owner can change it with `coose ai`") from None
+            raise NarratorError(f"Ollama Cloud returned an error ({response.status_code})") from None
+        try:
+            data = response.json()
+        except ValueError:
+            raise NarratorError("Ollama Cloud sent a reply that isn't JSON") from None
+        self._log_ollama_usage(label, settings.model, data, time.monotonic() - started)
+        if data.get("done_reason") == "length":
+            raise NarratorError("the narrator's reply ran too long")
+        return (data.get("message") or {}).get("content") or ""
+
+    def _log_ollama_usage(self, label: str, model: str, data: dict, seconds: float) -> None:
+        if self.usage_log is None:
+            return
+        try:
+            self.usage_log({
+                "pass": label, "model": model,
+                "input_tokens": int(data.get("prompt_eval_count") or 0),
+                "output_tokens": int(data.get("eval_count") or 0),
+                "cache_read_tokens": 0, "cache_write_tokens": 0, "cache_write_1h_tokens": None,
+                "seconds": round(seconds, 2), "stop_reason": data.get("done_reason") or "stop",
+                "cache_ttl": self.cache_ttl,
+            })
+        except Exception:  # usage records must never break play
+            pass
 
     def _log_usage(self, label: str, model: str, response, seconds: float) -> None:
         if self.usage_log is None:
@@ -687,6 +768,24 @@ def api_error_detail(e) -> str:
         message = err.get("message", "") if isinstance(err, dict) else ""
     message = " ".join(str(message or getattr(e, "message", "") or "").split())
     return message[:300] or "no details given"
+
+
+def ollama_think(model: str, s: aisettings.TaskSettings):
+    """Ollama's `think` value: off when thinking is off; gpt-oss models take
+    a level from the effort; others use their own default."""
+    if s.thinking == "off":
+        return False
+    if model.startswith("gpt-oss"):
+        return {"low": "low", "medium": "medium"}.get(s.effort, "high")
+    return None
+
+
+def ollama_error_detail(response) -> str:
+    try:
+        message = response.json().get("error", "")
+    except ValueError:
+        message = response.text
+    return " ".join(str(message or "").split())[:300] or "no details given"
 
 
 def format_minutes(minutes: int) -> str:

@@ -26,6 +26,8 @@ class Config:
     panel_password_env: str = "COOSE_PANEL_PASSWORD"
     ai_tasks: dict | None = None  # [ai.tasks.<task>] overrides: model, effort, thinking
     action_passes: int = 2
+    ollama_key_env: str = "OLLAMA_API_KEY"  # used when no token was pasted in (coose ai ollama-key)
+    ollama_host: str = "https://ollama.com"
 
     def ai_defaults(self):
         """The server-wide AI settings every story starts from (see aisettings.py)."""
@@ -39,6 +41,16 @@ class Config:
     @property
     def server_db_path(self) -> Path:
         return self.data_dir / "server.db"
+
+    def ollama_key(self) -> str | None:
+        """The Ollama Cloud token: the one pasted into the panel or `coose ai ollama-key`, else the env var."""
+        from . import db, servicekeys
+
+        conn = db.connect(self.server_db_path)
+        try:
+            return servicekeys.get_key(conn, "ollama", self.ollama_key_env)
+        finally:
+            conn.close()
 
     def panel_password(self) -> str | None:
         return os.environ.get(self.panel_password_env) or None
@@ -73,6 +85,8 @@ class Config:
             panel_password_env=panel.get("password_env", "COOSE_PANEL_PASSWORD"),
             ai_tasks=dict(ai.get("tasks", {}) or {}),
             action_passes=_passes(ai.get("action_passes", 2)),
+            ollama_key_env=ai.get("ollama_key_env", "OLLAMA_API_KEY"),
+            ollama_host=str(ai.get("ollama_host", "https://ollama.com")).rstrip("/"),
         )
 
 

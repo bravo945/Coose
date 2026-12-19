@@ -75,6 +75,20 @@ coose ai reset my-story                                  # back to coose.toml's 
 
 Tasks are `action` (Responder and Author), `witnesses`, `question`, `round`, `backfill` and `admin` (`/intervene`, `/rewrite`). Changes apply from the next prompt. Lower effort means less thinking, and thinking is billed as output. Claude Opus 5.5 always thinks, so lower its effort instead; other models can turn thinking off at `high` effort or below. Each model keeps its own cache of the Premise, so every model in use pays a cache write about once an hour: almost nothing on Haiku, more on Opus. Server-wide defaults go in `coose.toml` (see `[ai]` and `[ai.tasks.<task>]` in `coose.example.toml`). `coose usage` and the panel show what each pass costs.
 
+### Cheaper models: Haiku, Sonnet and Ollama Cloud
+
+The quickest saving is to move every task off Opus: `coose ai set my-story all --model claude-haiku-5-5` (cheapest) or `--model claude-sonnet-5-5` (a middle ground). A common mix is Haiku for `witnesses`, `question` and `backfill`, and Sonnet for `action` and `round`.
+
+Coose can also send any task to [Ollama Cloud](https://ollama.com/search?c=cloud). Create a token at ollama.com/settings/keys, then paste it in the panel's **AI services** card, or run:
+
+```sh
+coose ai ollama-key                                       # asks for the token without showing it
+coose ai set my-story all --model ollama:gpt-oss:120b     # any Ollama Cloud model, written ollama:<name>
+coose ai ollama-key --clear                               # forget the stored token
+```
+
+The token is kept in the server database, never in `coose.toml` or a story folder; without one, Coose falls back to the `OLLAMA_API_KEY` environment variable. Ollama models can be mixed with Claude models task by task. `--thinking off` turns their thinking off; effort only matters for `gpt-oss` models, which take it as their reasoning level. Ollama Cloud is billed by its own plan, so `coose usage` counts its tokens but shows no dollar cost. Open models follow Coose's reply format less reliably than Claude: Coose retries a reply it can't read once, and if a model keeps failing, pick a larger one.
+
 ### Story admins, caps and schedules
 
 ```sh

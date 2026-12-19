@@ -32,6 +32,12 @@ password_env = "COOSE_PANEL_PASSWORD"
 # The key itself never goes in this file or in a story folder.
 api_key_env = "ANTHROPIC_API_KEY"
 
+# Ollama Cloud, for tasks set to an "ollama:<name>" model (e.g. "ollama:gpt-oss:120b").
+# Paste its token in the panel or with `coose ai ollama-key`; this environment
+# variable is only used when none was pasted in.
+# ollama_key_env = "OLLAMA_API_KEY"
+# ollama_host = "https://ollama.com"
+
 # The Claude model that narrates, and how much effort it puts into each pass
 # (low, medium, high, xhigh, max). Higher effort is slower and costs more.
 model = "claude-opus-5-5"
@@ -48,7 +54,7 @@ cache_ttl = "1h"
 action_passes = 2
 
 # Per-task defaults. Tasks: action, witnesses, question, round, backfill, admin.
-# Each takes model, effort and thinking ("on" or "off"; Opus 5.5 always thinks).
+# Each takes model (a Claude model or "ollama:<name>"), effort and thinking ("on" or "off"; Opus 5.5 always thinks).
 # Each story can override these from the owner panel or with `coose ai`.
 # Every model in use keeps its own Premise cache, written about once an hour.
 # [ai.tasks.witnesses]
