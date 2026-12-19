@@ -91,6 +91,14 @@
 
     <section class="card stack" id="ai-services">
         <h2 class="card__title">AI services</h2>
+        <p>Claude API key: <strong>{{ claude_key }}</strong>.
+            <span class="text-muted">Create one at console.anthropic.com. A key pasted here is used from the next
+                prompt, without a restart, in place of the environment variable.</span></p>
+        <form class="cluster" method="post" action="/claude-key">
+            <label>Key <input name="token" type="password" size="32" autocomplete="off"></label>
+            <button class="btn" type="submit">Save key</button>
+            <button class="btn btn--danger" type="submit" name="clear" value="1">Remove key</button>
+        </form>
         <p>Ollama Cloud token: <strong>{{ ollama_key }}</strong>.
             <span class="text-muted">Create one at ollama.com/settings/keys. It is used by every task set to an
                 <code>ollama:</code> model, such as <code>ollama:gpt-oss:120b</code>.</span></p>

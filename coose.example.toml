@@ -29,7 +29,8 @@ password_env = "COOSE_PANEL_PASSWORD"
 
 [ai]
 # Name of the environment variable holding the Claude API key.
-# The key itself never goes in this file or in a story folder.
+# The key itself never goes in this file or in a story folder. A key pasted in
+# the panel or set with `coose ai claude-key` is used instead, when there is one.
 api_key_env = "ANTHROPIC_API_KEY"
 
 # Ollama Cloud, for tasks set to an "ollama:<name>" model (e.g. "ollama:gpt-oss:120b").

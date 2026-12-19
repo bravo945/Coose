@@ -1,4 +1,4 @@
-"""Ollama Cloud as a second AI service: its token, its models, its requests."""
+"""Pasted-in API keys (Claude and Ollama Cloud), and Ollama Cloud as a second AI service."""
 
 import html
 import json
@@ -137,3 +137,32 @@ def test_panel_ollama_token_and_model(panel, conn, monkeypatch):
     assert "all: ollama:gpt-oss:120b, medium effort." in page
     panel.post("/ollama-key", data={"clear": "1"})
     assert servicekeys.stored_key(conn, "ollama") is None
+
+
+def test_claude_key_command_and_panel(config, conn, panel, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "from-env-key")
+    toml = str(config.data_dir.parent / "coose.toml")
+    run = lambda *args, **kw: CliRunner().invoke(cli, ["--config", toml, *args], **kw)
+    assert config.claude_key() == "from-env-key"
+    out = run("ai", "claude-key", input="sk-ant-new-key-abcd\n").output
+    assert "Claude API key saved (set (ending …abcd))" in out and "sk-ant-new-key-abcd" not in out
+    assert config.claude_key() == "sk-ant-new-key-abcd"
+    assert "$ANTHROPIC_API_KEY is still used" in run("ai", "claude-key", "--clear").output
+    page = html.unescape(panel.post("/claude-key", data={"token": "sk-ant-panel-key-wxyz"}).text)
+    assert "Claude API key saved." in page and "sk-ant-panel-key-wxyz" not in page
+    assert "Claude API key: <strong>set (ending …wxyz)</strong>" in panel.get("/").text
+    page = html.unescape(panel.post("/console", data={"command": "ai claude-key sk-ant-console-1"}).text)
+    assert "ai claude-key ******" in page and "sk-ant-console-1" not in page
+
+
+def test_a_new_claude_key_replaces_the_client_without_a_restart(monkeypatch):
+    import anthropic
+
+    made = []
+    monkeypatch.setattr(anthropic, "Anthropic", lambda api_key=None: made.append(api_key) or object())
+    keys = ["first-key"]
+    n = ClaudeNarrator("claude-haiku-5-5", "medium", "NO_SUCH_KEY", claude_key=lambda: keys[0])
+    c1 = n._client_or_error()
+    assert n._client_or_error() is c1 and made == ["first-key"]
+    keys[0] = "second-key"
+    assert n._client_or_error() is not c1 and made == ["first-key", "second-key"]

@@ -200,7 +200,36 @@ def ai_show(story: str) -> None:
     typer.echo(f"AI settings for '{s.display_name}':")
     for line in aisettings.describe(aisettings.profile(_conn(), s.name, _cfg().ai_defaults())):
         typer.echo("  " + line)
+    typer.echo(f"Claude API key: {servicekeys.describe(_conn(), 'claude', _cfg().api_key_env)}.")
     typer.echo(f"Ollama Cloud token: {servicekeys.describe(_conn(), 'ollama', _cfg().ollama_key_env)}.")
+
+
+def _set_service_key(service: str, env: str, token: str | None, clear: bool) -> str | None:
+    """Store or clear a pasted key. Returns what to tell the owner, or None after saving."""
+    label = servicekeys.LABELS[service]
+    if clear:
+        had = servicekeys.clear_key(_conn(), service)
+        return ((f"Removed the {label}." if had else f"No {label} was stored.")
+                + (f" ${env} is still used." if os.environ.get(env) else ""))
+    if token is None:
+        token = typer.prompt(label, hide_input=True)
+    try:
+        servicekeys.set_key(_conn(), service, token)
+    except ValueError as e:
+        _fail(str(e))
+    return None
+
+
+@ai_app.command("claude-key")
+def ai_claude_key(
+    token: Optional[str] = typer.Argument(None, help="The key from console.anthropic.com. Leave it out to be "
+                                         "asked for it without it showing on screen."),
+    clear: bool = typer.Option(False, "--clear", help="Remove the stored key and go back to the env var."),
+) -> None:
+    """Set the Claude API key that pays for narration. Applies from the next prompt; no restart needed."""
+    said = _set_service_key("claude", _cfg().api_key_env, token, clear)
+    typer.echo(said or f"Claude API key saved ({servicekeys.describe(_conn(), 'claude')}). It is used from the "
+               "next prompt.")
 
 
 @ai_app.command("ollama-key")
@@ -210,18 +239,10 @@ def ai_ollama_key(
     clear: bool = typer.Option(False, "--clear", help="Remove the stored token."),
 ) -> None:
     """Set the Ollama Cloud token used by ollama:<model> tasks. Applies from the next prompt."""
-    if clear:
-        had = servicekeys.clear_key(_conn(), "ollama")
-        env = _cfg().ollama_key_env
-        typer.echo(("Removed the Ollama Cloud token." if had else "No Ollama Cloud token was stored.")
-                   + (f" ${env} is still used." if os.environ.get(env) else ""))
+    said = _set_service_key("ollama", _cfg().ollama_key_env, token, clear)
+    if said:
+        typer.echo(said)
         return
-    if token is None:
-        token = typer.prompt("Ollama Cloud token", hide_input=True)
-    try:
-        servicekeys.set_key(_conn(), "ollama", token)
-    except ValueError as e:
-        _fail(str(e))
     typer.echo(f"Ollama Cloud token saved ({servicekeys.describe(_conn(), 'ollama')}). Pick a model with, "
                "for example: coose ai set <story> all --model ollama:gpt-oss:120b")
 

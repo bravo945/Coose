@@ -1,9 +1,10 @@
-"""API tokens the owner pastes in, for AI services other than the Claude key.
+"""API keys the owner pastes in: the Claude API key and the Ollama Cloud token.
 
-Today that is Ollama Cloud. The owner sets its token from the panel or with
-`coose ai ollama-key`. It lives in the server database (never in coose.toml
-or a story folder); if none is stored, the environment variable named by
-`ollama_key_env` in coose.toml is used instead.
+The owner sets them from the panel or with `coose ai claude-key` and
+`coose ai ollama-key`. They live in the server database (never in coose.toml
+or a story folder) and apply from the next prompt, without a restart. If none
+is stored, the environment variable named in coose.toml is used instead
+(`api_key_env`, `ollama_key_env`).
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ CREATE TABLE IF NOT EXISTS service_keys (
 );
 """
 
-SERVICES = ("ollama",)
+SERVICES = ("claude", "ollama")
+LABELS = {"claude": "Claude API key", "ollama": "Ollama Cloud token"}
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:

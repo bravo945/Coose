@@ -82,7 +82,8 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
             server=st, user="owner", rows=rows, accounts=accounts.list_accounts(c),
             usage=db.usage_summary(c), total=sum(r["cost"] or 0 for r in db.usage_summary(c)),
             message=request.session.pop("message", None), error=request.session.pop("error", None),
-            console=list(console), ollama_key=servicekeys.describe(c, "ollama", config.ollama_key_env), tasks=aisettings.TASKS, task_help=aisettings.TASK_HELP,
+            console=list(console), ollama_key=servicekeys.describe(c, "ollama", config.ollama_key_env),
+            claude_key=servicekeys.describe(c, "claude", config.api_key_env), tasks=aisettings.TASKS, task_help=aisettings.TASK_HELP,
             models=aisettings.MODELS + aisettings.OLLAMA_SUGGESTIONS, efforts=aisettings.EFFORTS, prices=pricing_table(),
         ))
 
@@ -95,7 +96,7 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
             output, ok = run_console(config, command)
             # Passwords typed into the console are used but never shown again.
             shown = re.sub(r"(--password[ =])\S+", r"\1******", re.sub(r"^coose\s+", "", command))
-            shown = re.sub(r"(ollama-key\s+)(?!--)\S+", r"\1******", shown)  # tokens too
+            shown = re.sub(r"((?:ollama|claude)-key\s+)(?!--)\S+", r"\1******", shown)  # tokens too
             console.append({"command": shown, "output": output, "ok": ok})
         return to("/#console")
 
@@ -113,6 +114,16 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
             result = aisettings.set_task(conn(), s.name, task, config.ai_defaults(), model=model or None,
                                          effort=effort or None, thinking=thinking or None)
             return f"'{s.display_name}' {task}: {result.describe()}."
+        return action(request, do)
+
+    @app.post("/claude-key")
+    def claude_key(request: Request, token: str = Form(""), clear: str = Form("")):
+        def do():
+            if clear:
+                servicekeys.clear_key(conn(), "claude")
+                return f"Removed the pasted Claude API key; ${config.api_key_env} is used if it is set."
+            servicekeys.set_key(conn(), "claude", token)
+            return "Claude API key saved. It is used from the next prompt."
         return action(request, do)
 
     @app.post("/ollama-key")
