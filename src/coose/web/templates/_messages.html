@@ -1,7 +1,7 @@
 {% set labels = {"action": "! Action", "question": "? Question", "dialogue": "\"\" Dialogue", "command": "/ Command"} %}
 <div class="chat" id="chat" aria-live="polite">
     {% for m in messages %}
-    <article class="msg msg--{{ m.kind }}" {% if loop.last %}id="latest"{% endif %}>
+    <article class="msg msg--{{ m.kind }} msg--tint-{{ ((message_offset or 0) + loop.index0) % 4 }}" {% if loop.last %}id="latest"{% endif %}>
         {%- if m.kind in labels -%}
         <span class="msg__tag">{{ labels[m.kind] }}</span>{% if m.username %}<small>{{ m.username }}</small>{% endif %}
 {{ m.text }}
