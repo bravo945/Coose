@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import accounts, aisettings, controls, db, stories
+from .. import accounts, aisettings, controls, db, servicekeys, stories
 from ..cli import run_console
 from ..config import Config
 
@@ -82,8 +82,8 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
             server=st, user="owner", rows=rows, accounts=accounts.list_accounts(c),
             usage=db.usage_summary(c), total=sum(r["cost"] or 0 for r in db.usage_summary(c)),
             message=request.session.pop("message", None), error=request.session.pop("error", None),
-            console=list(console), tasks=aisettings.TASKS, task_help=aisettings.TASK_HELP,
-            models=aisettings.MODELS, efforts=aisettings.EFFORTS, prices=pricing_table(),
+            console=list(console), ollama_key=servicekeys.describe(c, "ollama", config.ollama_key_env), tasks=aisettings.TASKS, task_help=aisettings.TASK_HELP,
+            models=aisettings.MODELS + aisettings.OLLAMA_SUGGESTIONS, efforts=aisettings.EFFORTS, prices=pricing_table(),
         ))
 
     @app.post("/console")
@@ -95,6 +95,7 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
             output, ok = run_console(config, command)
             # Passwords typed into the console are used but never shown again.
             shown = re.sub(r"(--password[ =])\S+", r"\1******", re.sub(r"^coose\s+", "", command))
+            shown = re.sub(r"(ollama-key\s+)(?!--)\S+", r"\1******", shown)  # tokens too
             console.append({"command": shown, "output": output, "ok": ok})
         return to("/#console")
 
@@ -112,6 +113,16 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
             result = aisettings.set_task(conn(), s.name, task, config.ai_defaults(), model=model or None,
                                          effort=effort or None, thinking=thinking or None)
             return f"'{s.display_name}' {task}: {result.describe()}."
+        return action(request, do)
+
+    @app.post("/ollama-key")
+    def ollama_key(request: Request, token: str = Form(""), clear: str = Form("")):
+        def do():
+            if clear:
+                servicekeys.clear_key(conn(), "ollama")
+                return "Removed the Ollama Cloud token."
+            servicekeys.set_key(conn(), "ollama", token)
+            return "Ollama Cloud token saved. Choose an ollama: model for a story's tasks to use it."
         return action(request, do)
 
     @app.post("/ai/passes")

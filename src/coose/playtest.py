@@ -142,7 +142,8 @@ def run(config: Config, story_name: str, scenario: Scenario, out: Path, keep: bo
             finally:
                 owner_db.close()
             narrator = ClaudeNarrator(config.model, config.effort, config.api_key_env, usage_log=record,
-                                      cache_ttl=config.cache_ttl, profile=lambda: chosen)
+                                      cache_ttl=config.cache_ttl, profile=lambda: chosen,
+                                      ollama_key=config.ollama_key, ollama_host=config.ollama_host)
         app = create_app(test_config, secret_key="playtest", narrator=narrator)
         transcript = Transcript(story.display_name, scenario, config.cache_ttl)
 

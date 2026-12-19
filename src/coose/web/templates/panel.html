@@ -52,7 +52,8 @@
         <details class="stack">
             <summary>AI models and effort</summary>
             <p class="text-muted">Changes apply from the next prompt. Lower effort and cheaper models cost less;
-                each model in use keeps its own cache of the Premise.</p>
+                each model in use keeps its own cache of the Premise. Type <code>ollama:</code> and a model name
+                to use Ollama Cloud (set its token in the AI services card).</p>
             <table>
                 <thead><tr><th>Task</th><th>Model</th><th>Effort</th><th>Thinking</th><th></th></tr></thead>
                 <tbody>
@@ -60,7 +61,7 @@
                 <tr>
                     <td><form id="{{ fid }}" method="post" action="/ai"><input type="hidden" name="name" value="{{ s.name }}"><input type="hidden" name="task" value="{{ t }}"></form>
                         <strong>{{ t }}</strong><br><small class="text-muted">{{ task_help[t] }}</small></td>
-                    <td><select form="{{ fid }}" name="model" aria-label="{{ t }} model">{% for m in models %}<option {% if m == cur.model %}selected{% endif %}>{{ m }}</option>{% endfor %}</select></td>
+                    <td><input form="{{ fid }}" name="model" list="ai-models" value="{{ cur.model }}" size="24" aria-label="{{ t }} model"></td>
                     <td><select form="{{ fid }}" name="effort" aria-label="{{ t }} effort">{% for e in efforts %}<option {% if e == cur.effort %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></td>
                     <td><select form="{{ fid }}" name="thinking" aria-label="{{ t }} thinking">{% for o in ("on", "off") %}<option {% if o == cur.thinking %}selected{% endif %}>{{ o }}</option>{% endfor %}</select></td>
                     <td><button form="{{ fid }}" class="btn" type="submit">Save</button></td>
@@ -85,6 +86,20 @@
         {% endif %}
     </section>
     {% endfor %}
+
+    <datalist id="ai-models">{% for m in models %}<option value="{{ m }}">{% endfor %}</datalist>
+
+    <section class="card stack" id="ai-services">
+        <h2 class="card__title">AI services</h2>
+        <p>Ollama Cloud token: <strong>{{ ollama_key }}</strong>.
+            <span class="text-muted">Create one at ollama.com/settings/keys. It is used by every task set to an
+                <code>ollama:</code> model, such as <code>ollama:gpt-oss:120b</code>.</span></p>
+        <form class="cluster" method="post" action="/ollama-key">
+            <label>Token <input name="token" type="password" size="32" autocomplete="off"></label>
+            <button class="btn" type="submit">Save token</button>
+            <button class="btn btn--danger" type="submit" name="clear" value="1">Remove token</button>
+        </form>
+    </section>
 
     <section class="card stack">
         <h2 class="card__title">Accounts</h2>

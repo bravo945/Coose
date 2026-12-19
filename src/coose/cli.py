@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 from typing import Optional
 
 import typer
 
-from . import accounts, aisettings, controls, db, rounds, stories
+from . import accounts, aisettings, controls, db, rounds, servicekeys, stories
 from .config import Config
 
 app = typer.Typer(help="Run and manage a Coose server.", no_args_is_help=True)
@@ -199,13 +200,38 @@ def ai_show(story: str) -> None:
     typer.echo(f"AI settings for '{s.display_name}':")
     for line in aisettings.describe(aisettings.profile(_conn(), s.name, _cfg().ai_defaults())):
         typer.echo("  " + line)
+    typer.echo(f"Ollama Cloud token: {servicekeys.describe(_conn(), 'ollama', _cfg().ollama_key_env)}.")
+
+
+@ai_app.command("ollama-key")
+def ai_ollama_key(
+    token: Optional[str] = typer.Argument(None, help="The token from ollama.com/settings/keys. Leave it out to be "
+                                         "asked for it without it showing on screen."),
+    clear: bool = typer.Option(False, "--clear", help="Remove the stored token."),
+) -> None:
+    """Set the Ollama Cloud token used by ollama:<model> tasks. Applies from the next prompt."""
+    if clear:
+        had = servicekeys.clear_key(_conn(), "ollama")
+        env = _cfg().ollama_key_env
+        typer.echo(("Removed the Ollama Cloud token." if had else "No Ollama Cloud token was stored.")
+                   + (f" ${env} is still used." if os.environ.get(env) else ""))
+        return
+    if token is None:
+        token = typer.prompt("Ollama Cloud token", hide_input=True)
+    try:
+        servicekeys.set_key(_conn(), "ollama", token)
+    except ValueError as e:
+        _fail(str(e))
+    typer.echo(f"Ollama Cloud token saved ({servicekeys.describe(_conn(), 'ollama')}). Pick a model with, "
+               "for example: coose ai set <story> all --model ollama:gpt-oss:120b")
 
 
 @ai_app.command("set")
 def ai_set(
     story: str,
     task: str = typer.Argument(..., help=f"One of: {', '.join(aisettings.TASKS)}, or all."),
-    model: Optional[str] = typer.Option(None, "--model", help=f"One of: {', '.join(aisettings.MODELS)}."),
+    model: Optional[str] = typer.Option(None, "--model", help=f"One of: {', '.join(aisettings.MODELS)}, or "
+                                         "ollama:<name> for Ollama Cloud (e.g. ollama:gpt-oss:120b)."),
     effort: Optional[str] = typer.Option(None, "--effort", help="low, medium, high, xhigh or max."),
     thinking: Optional[str] = typer.Option(None, "--thinking", help="on or off (off isn't possible on every model)."),
 ) -> None:
