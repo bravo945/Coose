@@ -78,16 +78,35 @@
                 });
 
                 // Live updates: the server says "update", we fetch the chat and who is nearby.
-                let socket;
+                // Nothing here may move the page: people are often typing a prompt when
+                // someone else's arrives. Only the chat box scrolls, and only when the
+                // reader was already at its bottom.
+                const chatBox = () => document.getElementById("chat");
+                const atBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+                const toBottom = () => { const c = chatBox(); if (c) c.scrollTop = c.scrollHeight; };
+                toBottom();
+                let socket, busy = false, again = false;
                 const refresh = async () => {
-                    const response = await fetch("/live", { credentials: "same-origin" });
-                    if (!response.ok) { location.reload(); return; }
-                    const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
-                    for (const id of ["status", "chat", "nearby"]) {
-                        const now = document.getElementById(id), next = fresh.getElementById(id);
-                        if (now && next) now.replaceWith(next);
+                    if (busy) { again = true; return; }
+                    busy = true;
+                    try {
+                        const response = await fetch("/live", { credentials: "same-origin" });
+                        if (!response.ok) { location.reload(); return; }
+                        const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
+                        const old = chatBox();
+                        const follow = !old || atBottom(old), kept = old ? old.scrollTop : 0;
+                        const pageX = window.scrollX, pageY = window.scrollY;
+                        for (const id of ["status", "chat", "nearby"]) {
+                            const now = document.getElementById(id), next = fresh.getElementById(id);
+                            if (now && next && now.innerHTML !== next.innerHTML) now.replaceWith(next);
+                        }
+                        const box = chatBox();
+                        if (box) box.scrollTop = follow ? box.scrollHeight : kept;
+                        window.scrollTo(pageX, pageY);
+                    } finally {
+                        busy = false;
+                        if (again) { again = false; refresh(); }
                     }
-                    document.getElementById("latest")?.scrollIntoView({ block: "end" });
                 };
                 const connect = () => {
                     socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);

@@ -2,7 +2,14 @@
    live chat only.
    Colours come from the stylesheet's own tokens. */
 @layer components {
-    .chat { display: flex; flex-direction: column; gap: var(--space-3); }
+    /* The chat scrolls inside its own box, so new messages never move the page
+       (or the prompt box someone is typing in). */
+    .chat {
+        display: flex; flex-direction: column; gap: var(--space-3);
+        max-block-size: 65vh; max-block-size: 65dvh;
+        overflow-y: auto; overscroll-behavior: contain;
+        padding-inline-end: var(--space-2);
+    }
 
     .msg {
         padding: var(--space-3) var(--space-4);
