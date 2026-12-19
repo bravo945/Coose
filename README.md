@@ -31,9 +31,11 @@ git clone https://github.com/bravo945/Coose.git && cd Coose
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .
 cp coose.example.toml coose.toml          # then edit it if needed
-export ANTHROPIC_API_KEY="..."            # the Claude API key that pays for narration
+export ANTHROPIC_API_KEY="..."            # the Claude API key (or set it later with `coose ai claude-key`)
 export COOSE_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 ```
+
+To change the Claude API key later, for example to one from another account, paste it in the panel's **AI services** card or run `coose ai claude-key` (it asks for the key without showing it). It is kept in the server database, takes over from `ANTHROPIC_API_KEY`, and applies from the next prompt without a restart. `coose ai claude-key --clear` goes back to the environment variable.
 
 Keep `COOSE_SECRET_KEY` the same between restarts (for example in a systemd `Environment=` line), or everyone is logged out each time the server restarts.
 

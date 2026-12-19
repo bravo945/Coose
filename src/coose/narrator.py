@@ -437,7 +437,7 @@ class ClaudeNarrator:
                  usage_log: Callable[[dict], None] | None = None, cache_ttl: str = "1h",
                  profile: Callable[[], aisettings.Profile] | None = None,
                  ollama_key: Callable[[], str | None] | None = None, ollama_host: str = "https://ollama.com",
-                 ollama_transport=None):
+                 ollama_transport=None, claude_key: Callable[[], str | None] | None = None):
         self.model = model
         self.effort = effort
         self.cache_ttl = cache_ttl
@@ -446,17 +446,21 @@ class ClaudeNarrator:
         # Which model and effort each task uses; by default the same for all.
         self.profile = profile or (lambda: aisettings.defaults(model, effort))
         self._client = None
+        self._client_key = None
+        # Read fresh for every call, so a key pasted into the panel applies at once.
+        self.claude_key = claude_key or (lambda: os.environ.get(api_key_env))
         # Read fresh for every Ollama call, so a token pasted into the panel applies at once.
         self.ollama_key = ollama_key or (lambda: os.environ.get("OLLAMA_API_KEY"))
         self.ollama_host = ollama_host.rstrip("/")
         self._ollama_transport = ollama_transport  # tests swap in a fake
 
     def _client_or_error(self):
-        if self._client is None:
+        key = self.claude_key()
+        if self._client is None or key != self._client_key:  # a new key: a new client
             import anthropic
 
-            key = os.environ.get(self.api_key_env)
             self._client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+            self._client_key = key
         return self._client
 
     def _system(self, premise: PremiseText) -> list[dict]:
@@ -527,7 +531,8 @@ class ClaudeNarrator:
             client = self._client_or_error()
             response = client.beta.messages.create(**kwargs)
         except anthropic.AuthenticationError:
-            raise NarratorError(f"the server's API key is missing or invalid (set {self.api_key_env})") from None
+            raise NarratorError("the server's Claude API key is missing or invalid; the owner can set one in "
+                                "the panel or with `coose ai claude-key`") from None
         except anthropic.RateLimitError:
             raise NarratorError("the AI is busy right now; try again in a minute") from None
         except anthropic.APIStatusError as e:

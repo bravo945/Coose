@@ -44,11 +44,18 @@ class Config:
 
     def ollama_key(self) -> str | None:
         """The Ollama Cloud token: the one pasted into the panel or `coose ai ollama-key`, else the env var."""
+        return self._service_key("ollama", self.ollama_key_env)
+
+    def claude_key(self) -> str | None:
+        """The Claude API key: the one pasted into the panel or `coose ai claude-key`, else the env var."""
+        return self._service_key("claude", self.api_key_env)
+
+    def _service_key(self, service: str, env_name: str) -> str | None:
         from . import db, servicekeys
 
         conn = db.connect(self.server_db_path)
         try:
-            return servicekeys.get_key(conn, "ollama", self.ollama_key_env)
+            return servicekeys.get_key(conn, service, env_name)
         finally:
             conn.close()
 
