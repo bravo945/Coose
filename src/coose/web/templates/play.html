@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block title %}{{ character.name }} · {{ story.display_name }}{% endblock %}
-{% block body_attrs %}{% if view == "chat" %} class="fit-screen"{% endif %}{% endblock %}
 {% block content %}
 <div class="sidebar-layout">
     <aside class="stack">
@@ -12,13 +11,12 @@
             <a class="tab" href="/?view=journal" {% if view == "journal" %}aria-selected="true"{% endif %}>Journal</a>
             <button class="btn" type="button" onclick="document.getElementById('manual').showModal()">User Manual</button>
         </nav>
-        {% if view == "chat" and character.alive %}{% include "_nearby.html" %}{% endif %}
         <form method="post" action="/leave">
             <button class="btn btn--danger" type="submit">Leave character</button>
         </form>
     </aside>
 
-    <section class="stack{% if view == "chat" %} play-chat{% endif %}">
+    <section class="stack">
         {% if error %}<p class="alert alert--bad" role="alert">{{ error }}</p>{% endif %}
 
         {% if view == "sheet" %}
@@ -54,19 +52,20 @@
         {% include "_messages.html" %}
 
         {% if character.alive %}
-        <form class="stack composer" method="post" action="/prompt" id="prompt">
+        <form class="stack" method="post" action="/prompt" id="prompt">
             <div>
-                <label for="text">Prompt</label>
-                <textarea id="text" name="text" rows="3" maxlength="4000" required></textarea>
-            </div>
-            <div class="cluster composer__row">
-                <label class="visually-hidden" for="kind">Prompt type</label>
+                <label for="kind">Prompt type</label>
                 <select id="kind" name="kind">
                     <option value="action">! Action: something {{ character.name }} does or says</option>
                     <option value="question">? Question: ask what {{ character.name }} knows</option>
                 </select>
-                <button class="btn btn--solid" type="submit">Send</button>
             </div>
+            {% include "_nearby.html" %}
+            <div>
+                <label for="text">Prompt</label>
+                <textarea id="text" name="text" rows="4" maxlength="4000" required></textarea>
+            </div>
+            <button class="btn btn--solid" type="submit">Send</button>
             <small>The narrator can take a little while to reply.</small>
         </form>
         <script>
