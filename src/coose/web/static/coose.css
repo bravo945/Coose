@@ -2,56 +2,17 @@
    live chat only.
    Colours come from the stylesheet's own tokens. */
 @layer components {
-    /* The chat scrolls inside its own box, so new messages never move the page
-       (or the prompt box someone is typing in). */
+    /* The chat log sits in its own framed window that scrolls inside itself,
+       so new messages never move the page (or the prompt box someone is
+       typing in). */
     .chat {
         display: flex; flex-direction: column; gap: var(--space-3);
-        max-block-size: 50vh; max-block-size: 50dvh;
+        block-size: 60vh; block-size: 60dvh; min-block-size: 16rem;
         overflow-y: auto; overscroll-behavior: contain;
-        padding-inline-end: var(--space-2);
-    }
-
-    .composer { gap: var(--space-3); }
-    .composer textarea { min-block-size: 5em; }
-    .composer__row select { flex: 1 1 16rem; inline-size: auto; }
-    .composer__row .btn { flex: 0 0 auto; }
-
-    /* On a phone the chatroom comes first and fills one screen under the top
-       bar; the character panel and tabs sit below it. */
-    @media (max-width: 51.99em) {
-        body.fit-screen main { padding-block: var(--space-3); }
-        .play-chat {
-            order: -1;
-            block-size: calc(100dvh - var(--bar-height) - 2 * var(--space-3));
-            min-block-size: 24rem;
-        }
-        .play-chat .chat { flex: 1 1 0; min-block-size: 6rem; max-block-size: none; }
-        .play-chat > form, .play-chat > .alert { flex: none; }
-    }
-
-    /* On a computer screen the chatroom is exactly one screen tall: the page
-       itself never scrolls, the chat log fills the space between the top bar
-       and the prompt box, and the sidebar scrolls on its own if it is long. */
-    @media (min-width: 52em) and (min-height: 34em) {
-        body.fit-screen { block-size: 100dvh; overflow: hidden; }
-        body.fit-screen main {
-            flex: 1 1 auto; min-block-size: 0;
-            padding-block: var(--space-5);
-            display: flex; flex-direction: column;
-        }
-        .fit-screen .sidebar-layout {
-            flex: 1 1 auto; min-block-size: 0;
-            grid-template-rows: minmax(0, 1fr);
-            align-items: stretch;
-        }
-        .fit-screen .sidebar-layout > aside {
-            position: static; min-block-size: 0;
-            overflow-y: auto; overscroll-behavior: contain;
-            padding-inline-end: var(--space-2);
-        }
-        .play-chat { min-block-size: 0; }
-        .play-chat .chat { flex: 1 1 0; min-block-size: 6rem; max-block-size: none; }
-        .play-chat > form, .play-chat > .alert { flex: none; }
+        padding: var(--space-4);
+        background: var(--canvas);
+        border: var(--border);
+        scrollbar-gutter: stable;
     }
 
     .msg {
