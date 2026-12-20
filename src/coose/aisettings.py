@@ -1,4 +1,8 @@
-"""Which Claude model runs each kind of AI task, and how hard it thinks.
+"""Which model runs each kind of AI task, and how hard it thinks.
+
+A model is either a Claude model (see pricing.PRICES) or an Ollama Cloud
+model written as `ollama:<name>`, for example `ollama:gpt-oss:120b`. Ollama
+Cloud needs its own token: `coose ai ollama-key`, or the panel.
 
 The owner sets these per story, from the panel, its console or the terminal
 (`coose ai ...`). Anything not set for a story falls back to coose.toml's
@@ -29,6 +33,23 @@ TASKS = ("action", "witnesses", "question", "round", "backfill", "admin")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 THINKING = ("on", "off")
 MODELS = tuple(pricing.PRICES)
+
+# Ollama Cloud models are named "ollama:<model>". Any name Ollama Cloud serves
+# works; these are offered as suggestions (see ollama.com/search?c=cloud).
+OLLAMA_PREFIX = "ollama:"
+OLLAMA_SUGGESTIONS = ("ollama:gpt-oss:120b", "ollama:gpt-oss:20b", "ollama:deepseek-v3.1:671b",
+                      "ollama:qwen3-coder:480b", "ollama:kimi-k2:1t")
+
+
+def is_ollama(model: str) -> bool:
+    return model.startswith(OLLAMA_PREFIX)
+
+
+def known_model(model: str) -> bool:
+    if is_ollama(model):
+        name = model[len(OLLAMA_PREFIX):]
+        return bool(name) and not any(c.isspace() for c in name)
+    return model in MODELS
 
 # Models whose thinking can't be switched off; effort is their only control.
 ALWAYS_THINKING = ("claude-opus-5-5", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5")
@@ -96,6 +117,9 @@ def defaults(model: str, effort: str, task_overrides: dict | None = None) -> Pro
 
 def check(s: TaskSettings, task: str = "") -> TaskSettings:
     where = f" for {task}" if task else ""
+    if not known_model(s.model):
+        raise SettingError(f"Unknown model '{s.model}'{where}. Models: {', '.join(MODELS)}, or ollama:<name> "
+                           "for an Ollama Cloud model.")
     if s.effort not in EFFORTS:
         raise SettingError(f"Effort{where} must be one of: {', '.join(EFFORTS)}.")
     if s.thinking not in THINKING:
@@ -134,8 +158,11 @@ def set_task(conn: sqlite3.Connection, story: str, task: str, base: Profile, *, 
     tasks = TASKS if task == "all" else (task,)
     if task != "all" and task not in TASKS:
         raise SettingError(f"Unknown task '{task}'. Tasks: {', '.join(TASKS)}, or all.")
-    if model is not None and model not in MODELS:
-        raise SettingError(f"Unknown model '{model}'. Models: {', '.join(MODELS)}.")
+    if model is not None:
+        model = model.strip()
+        if not known_model(model):
+            raise SettingError(f"Unknown model '{model}'. Models: {', '.join(MODELS)}, or ollama:<name> for an "
+                               "Ollama Cloud model, such as ollama:gpt-oss:120b.")
     current = profile(conn, story, base)
     result = None
     for t in tasks:

@@ -2,7 +2,57 @@
    live chat only.
    Colours come from the stylesheet's own tokens. */
 @layer components {
-    .chat { display: flex; flex-direction: column; gap: var(--space-3); }
+    /* The chat scrolls inside its own box, so new messages never move the page
+       (or the prompt box someone is typing in). */
+    .chat {
+        display: flex; flex-direction: column; gap: var(--space-3);
+        max-block-size: 50vh; max-block-size: 50dvh;
+        overflow-y: auto; overscroll-behavior: contain;
+        padding-inline-end: var(--space-2);
+    }
+
+    .composer { gap: var(--space-3); }
+    .composer textarea { min-block-size: 5em; }
+    .composer__row select { flex: 1 1 16rem; inline-size: auto; }
+    .composer__row .btn { flex: 0 0 auto; }
+
+    /* On a phone the chatroom comes first and fills one screen under the top
+       bar; the character panel and tabs sit below it. */
+    @media (max-width: 51.99em) {
+        body.fit-screen main { padding-block: var(--space-3); }
+        .play-chat {
+            order: -1;
+            block-size: calc(100dvh - var(--bar-height) - 2 * var(--space-3));
+            min-block-size: 24rem;
+        }
+        .play-chat .chat { flex: 1 1 0; min-block-size: 6rem; max-block-size: none; }
+        .play-chat > form, .play-chat > .alert { flex: none; }
+    }
+
+    /* On a computer screen the chatroom is exactly one screen tall: the page
+       itself never scrolls, the chat log fills the space between the top bar
+       and the prompt box, and the sidebar scrolls on its own if it is long. */
+    @media (min-width: 52em) and (min-height: 34em) {
+        body.fit-screen { block-size: 100dvh; overflow: hidden; }
+        body.fit-screen main {
+            flex: 1 1 auto; min-block-size: 0;
+            padding-block: var(--space-5);
+            display: flex; flex-direction: column;
+        }
+        .fit-screen .sidebar-layout {
+            flex: 1 1 auto; min-block-size: 0;
+            grid-template-rows: minmax(0, 1fr);
+            align-items: stretch;
+        }
+        .fit-screen .sidebar-layout > aside {
+            position: static; min-block-size: 0;
+            overflow-y: auto; overscroll-behavior: contain;
+            padding-inline-end: var(--space-2);
+        }
+        .play-chat { min-block-size: 0; }
+        .play-chat .chat { flex: 1 1 0; min-block-size: 6rem; max-block-size: none; }
+        .play-chat > form, .play-chat > .alert { flex: none; }
+    }
 
     .msg {
         padding: var(--space-3) var(--space-4);
@@ -27,6 +77,14 @@
     .msg--narration, .msg--answer, .msg--witness { background: transparent; border-inline-start-color: var(--surface-2); }
     .msg--round { background: transparent; border-inline-start-color: var(--gold); font-style: italic; }
     .msg--system { background: transparent; color: var(--text-muted); border-inline-start-color: var(--red); }
+
+    /* Every entry gets a faint tint that cycles through four colours, so one
+       entry is easy to tell from the next. Declared last so it wins over the
+       transparent backgrounds above. */
+    .msg--tint-0 { background: color-mix(in srgb, var(--gold) 13%, transparent); }
+    .msg--tint-1 { background: color-mix(in srgb, var(--blue) 18%, transparent); }
+    .msg--tint-2 { background: color-mix(in srgb, var(--green) 14%, transparent); }
+    .msg--tint-3 { background: color-mix(in srgb, var(--red) 12%, transparent); }
 
     .doc { white-space: pre-wrap; }
 }

@@ -31,6 +31,8 @@ class Config:
     oidc_client_id: str = ""
     oidc_client_secret_env: str = "COOSE_OIDC_CLIENT_SECRET"
     oidc_button: str = "Log in with SSO"
+    ollama_key_env: str = "OLLAMA_API_KEY"  # used when no token was pasted in (coose ai ollama-key)
+    ollama_host: str = "https://ollama.com"
 
     def ai_defaults(self):
         """The server-wide AI settings every story starts from (see aisettings.py)."""
@@ -44,6 +46,23 @@ class Config:
     @property
     def server_db_path(self) -> Path:
         return self.data_dir / "server.db"
+
+    def ollama_key(self) -> str | None:
+        """The Ollama Cloud token: the one pasted into the panel or `coose ai ollama-key`, else the env var."""
+        return self._service_key("ollama", self.ollama_key_env)
+
+    def claude_key(self) -> str | None:
+        """The Claude API key: the one pasted into the panel or `coose ai claude-key`, else the env var."""
+        return self._service_key("claude", self.api_key_env)
+
+    def _service_key(self, service: str, env_name: str) -> str | None:
+        from . import db, servicekeys
+
+        conn = db.connect(self.server_db_path)
+        try:
+            return servicekeys.get_key(conn, service, env_name)
+        finally:
+            conn.close()
 
     def panel_password(self) -> str | None:
         return os.environ.get(self.panel_password_env) or None
@@ -87,6 +106,8 @@ class Config:
             oidc_client_id=login.get("client_id", ""),
             oidc_client_secret_env=login.get("client_secret_env", "COOSE_OIDC_CLIENT_SECRET"),
             oidc_button=login.get("button", "Log in with SSO"),
+            ollama_key_env=ai.get("ollama_key_env", "OLLAMA_API_KEY"),
+            ollama_host=str(ai.get("ollama_host", "https://ollama.com")).rstrip("/"),
         )
 
 
