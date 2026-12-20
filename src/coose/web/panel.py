@@ -22,6 +22,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .. import accounts, aisettings, controls, db, servicekeys, stories
 from ..cli import run_console
 from ..config import Config
+from . import static_version
 
 CONSOLE_HISTORY = 50
 
@@ -34,6 +35,7 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
                        session_cookie="coose_panel", max_age=60 * 60 * 12, same_site="strict", https_only=False)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
+    templates.env.globals["static_version"] = static_version
     console: deque[dict] = deque(maxlen=CONSOLE_HISTORY)  # this run's console, newest last
 
     def conn():

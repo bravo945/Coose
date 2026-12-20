@@ -78,13 +78,13 @@
     .msg--round { background: transparent; border-inline-start-color: var(--gold); font-style: italic; }
     .msg--system { background: transparent; color: var(--text-muted); border-inline-start-color: var(--red); }
 
-    /* Every entry gets a faint tint that cycles through four colours, so one
+    /* Every entry gets a see-through tint that cycles through four colours, so one
        entry is easy to tell from the next. Declared last so it wins over the
        transparent backgrounds above. */
-    .msg--tint-0 { background: color-mix(in srgb, var(--gold) 13%, transparent); }
-    .msg--tint-1 { background: color-mix(in srgb, var(--blue) 18%, transparent); }
-    .msg--tint-2 { background: color-mix(in srgb, var(--green) 14%, transparent); }
-    .msg--tint-3 { background: color-mix(in srgb, var(--red) 12%, transparent); }
+    .msg--tint-0 { background: color-mix(in srgb, var(--gold) 24%, transparent); }
+    .msg--tint-1 { background: color-mix(in srgb, var(--blue) 32%, transparent); }
+    .msg--tint-2 { background: color-mix(in srgb, var(--green) 26%, transparent); }
+    .msg--tint-3 { background: color-mix(in srgb, var(--red) 22%, transparent); }
 
     .doc { white-space: pre-wrap; }
 }
