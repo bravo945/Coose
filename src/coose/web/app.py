@@ -23,6 +23,7 @@ from .. import accounts, admin, aisettings, controls, db, game, rounds, stories
 from ..config import Config
 from ..narrator import (RECENT_MESSAGES, AuthorResult, ClaudeNarrator, Narrator, NarratorError, NewCharacter, Scene,
                         describe_people, format_minutes, load_premise)
+from . import static_version
 from .live import Hub
 
 log = logging.getLogger(__name__)
@@ -45,6 +46,7 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
     )
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
+    templates.env.globals["static_version"] = static_version
     def record_usage(record: dict) -> None:
         c = conn()
         try:

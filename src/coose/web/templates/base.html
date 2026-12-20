@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Coose{% endblock %}</title>
-    <link rel="stylesheet" href="/static/style.css">
-    <link rel="stylesheet" href="/static/coose.css">
+    <link rel="stylesheet" href="/static/style.css?v={{ static_version('style.css') }}">
+    <link rel="stylesheet" href="/static/coose.css?v={{ static_version('coose.css') }}">
 </head>
 <body{% block body_attrs %}{% endblock %}>
     <a class="skip-link" href="#main">Skip to content</a>
