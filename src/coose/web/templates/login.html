@@ -7,6 +7,10 @@
         {% if error %}
         <p class="alert alert--bad" role="alert">{{ error }}</p>
         {% endif %}
+        {% if sso_button %}
+        <a class="btn btn--solid" href="/login/oidc">{{ sso_button }}</a>
+        <small>Or use your Coose password:</small>
+        {% endif %}
         <div>
             <label for="username">Username</label>
             <input id="username" name="username" autocomplete="username" required value="{{ username or '' }}" autofocus>

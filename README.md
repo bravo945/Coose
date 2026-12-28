@@ -53,6 +53,7 @@ Write the Premise, Rulebook and characters with any tools you like, then set `di
 
 ```sh
 coose account add mara        # prompts for a password; players can't sign up
+coose account link mara maria  # lets "maria" at your login provider (see [login]) play as mara
 coose rounds my-story         # rounds the story can be rolled back to
 coose rollback my-story 3     # undo everything after the start of round 3 (pause the story first)
 coose usage                   # Claude API calls and tokens so far, per pass

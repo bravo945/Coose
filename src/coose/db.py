@@ -24,6 +24,16 @@ CREATE TABLE IF NOT EXISTS story_admins (
     PRIMARY KEY (username, story)
 );
 
+-- Which login-provider user (see web/sso.py) may use an account. The issuer and
+-- subject are filled in at their first login and identify them from then on.
+CREATE TABLE IF NOT EXISTS account_sso (
+    username TEXT PRIMARY KEY COLLATE NOCASE REFERENCES accounts(username) ON DELETE CASCADE,
+    sso_name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    issuer   TEXT,
+    subject  TEXT,
+    UNIQUE (issuer, subject)
+);
+
 CREATE TABLE IF NOT EXISTS server_state (
     key   TEXT PRIMARY KEY,
     value TEXT
