@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -55,3 +57,18 @@ def test_logout_and_removed_account(client, conn):
     login(client)
     accounts.delete_account(conn, "Mara")
     assert client.get("/", follow_redirects=False).headers["location"] == "/login"
+
+
+def test_pages_close_their_database_connections(client, conn, monkeypatch):
+    from coose import db
+
+    opened = []
+    real = db.connect
+    monkeypatch.setattr(db, "connect", lambda path: opened.append(real(path)) or opened[-1])
+    client.get("/login")
+    login(client)
+    client.get("/")
+    assert opened
+    for c in opened:
+        with pytest.raises(sqlite3.ProgrammingError):  # "Cannot operate on a closed database"
+            c.execute("SELECT 1")
