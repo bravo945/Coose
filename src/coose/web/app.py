@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 import time
 from datetime import datetime
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import asyncio
@@ -74,16 +74,21 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
     def conn():
         return db.connect(config.server_db_path)
 
+    def on_db(fn, *args, **kwargs):
+        """Call fn(connection, ...) and close the connection, or the server runs out of open files."""
+        with closing(conn()) as c:
+            return fn(c, *args, **kwargs)
+
     def current_user(request: Request) -> str | None:
         user = request.session.get("user")
-        if user and not accounts.account_exists(conn(), user):
+        if user and not on_db(accounts.account_exists, user):
             request.session.clear()  # the owner removed this account
             return None
         return user
 
     def render(request: Request, name: str, status_code: int = 200, **context):
         user = current_user(request)
-        st = stories.status(conn())
+        st = on_db(stories.status)
         return templates.TemplateResponse(
             request,
             name,
@@ -95,24 +100,24 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
         if not story_name or not user:
             return False
         try:
-            return controls.is_admin(conn(), stories.find_story(config.stories_dir, story_name), user)
+            return on_db(controls.is_admin, stories.find_story(config.stories_dir, story_name), user)
         except stories.StoryError:
             return False
 
     def enforce_cap(story_name: str, sconn) -> None:
         """Pause the story once it reaches the owner's cap. Prompts already running still finish."""
-        c = conn()
-        st = stories.status(c)
-        if st.story == story_name and st.online and controls.cap_reached(c, story_name, sconn):
-            tell_online(story_name, sconn, "This story has reached the limit its owner set and is pausing now. "
-                        "Everything is saved.")
-            stories.pause(c)
-            hub.notify_story(story_name)
+        with closing(conn()) as c:
+            st = stories.status(c)
+            if st.story == story_name and st.online and controls.cap_reached(c, story_name, sconn):
+                tell_online(story_name, sconn, "This story has reached the limit its owner set and is pausing now. "
+                            "Everything is saved.")
+                stories.pause(c)
+                hub.notify_story(story_name)
 
     @contextmanager
     def running_story():
         """The running story and its database, or (None, None) when offline."""
-        st = stories.status(conn())
+        st = on_db(stories.status)
         if not st.online:
             yield None, None
             return
@@ -203,7 +208,7 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
 
     @app.post("/login", response_class=HTMLResponse)
     def login(request: Request, username: str = Form(""), password: str = Form("")):
-        user = accounts.authenticate(conn(), username.strip(), password)
+        user = on_db(accounts.authenticate, username.strip(), password)
         if not user:
             return render(
                 request,
@@ -235,7 +240,7 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
             except sso_login.SSOError as e:
                 log.warning("Single sign-on: %s", e)
                 return sso_failed(request, 401, "That login didn't go through. Please try again.")
-            user = accounts.authenticate_sso(conn(), issuer, subject, name)
+            user = on_db(accounts.authenticate_sso, issuer, subject, name)
             if not user:
                 log.warning("Single sign-on: no account for %r", name)
                 return sso_failed(request, 403, "You don't have a Coose account yet. Ask the server's host for one.")
@@ -608,7 +613,7 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
     @contextmanager
     def admin_story(user: str | None):
         """The running story (online or paused) and its database, if `user` is one of its admins."""
-        st = stories.status(conn())
+        st = on_db(stories.status)
         if not st.story or not admin_of(st.story, user):
             yield None, None
             return
@@ -635,7 +640,7 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
                 request, "admin.html", story=story, log=admin.recent(sconn), characters=characters,
                 counts=counts, online=hub.online_characters(story.name),
                 world_time=game.world_time(sconn, settings), round_number=rounds.current_round(sconn),
-                cap=controls.describe_cap(conn(), story), lore=admin.pending_lore(story.path),
+                cap=on_db(controls.describe_cap, story), lore=admin.pending_lore(story.path),
                 waiting=game.pending_collectives(sconn),
                 removed=game.removed_players(sconn), help=admin.HELP,
             )
@@ -694,9 +699,9 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
                 time.sleep(20)
                 now = datetime.now()
                 try:
-                    c = conn()
-                    before = stories.status(c).story
-                    events = controls.schedule_tick(c, config.stories_dir, last, now)
+                    with closing(conn()) as c:
+                        before = stories.status(c).story
+                        events = controls.schedule_tick(c, config.stories_dir, last, now)
                     for e in events:
                         log.info("Schedule: %s", e)
                     if events and before:
@@ -724,9 +729,9 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
     @app.websocket("/ws")
     async def live_socket(ws: WebSocket):
         user = ws.session.get("user")
-        st = stories.status(conn())
+        st = on_db(stories.status)
         character = None
-        if user and st.online and accounts.account_exists(conn(), user):
+        if user and st.online and on_db(accounts.account_exists, user):
             sconn = stories.open_story_db(stories.find_story(config.stories_dir, st.story))
             try:
                 character = game.current_character(sconn, user)

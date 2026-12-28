@@ -9,6 +9,7 @@ from __future__ import annotations
 import hmac
 import re
 import secrets
+from contextlib import closing
 from collections import deque
 from pathlib import Path
 from typing import Callable
@@ -39,6 +40,11 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
     def conn():
         return db.connect(config.server_db_path)
 
+    def on_db(fn, *args, **kwargs):
+        """Call fn(connection, ...) and close the connection, or the server runs out of open files."""
+        with closing(conn()) as c:
+            return fn(c, *args, **kwargs)
+
     def to(path: str):
         return RedirectResponse(path, status_code=303)
 
@@ -66,26 +72,27 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
     def home(request: Request):
         if not signed_in(request):
             return to("/login")
-        c = conn()
-        st = stories.status(c)
-        found = stories.list_stories(config.stories_dir)
-        rows = []
-        for s in found:
-            rows.append(dict(
-                story=s,
-                cap=controls.describe_cap(c, s) if s.valid else "",
-                schedule="; ".join(sp.describe() for sp in controls.get_schedule(c, s.name)),
-                admins=controls.admins(c, s),
-                ai=aisettings.profile(c, s.name, config.ai_defaults()) if s.valid else None,
+        with closing(conn()) as c:
+            st = stories.status(c)
+            found = stories.list_stories(config.stories_dir)
+            rows = []
+            for s in found:
+                rows.append(dict(
+                    story=s,
+                    cap=controls.describe_cap(c, s) if s.valid else "",
+                    schedule="; ".join(sp.describe() for sp in controls.get_schedule(c, s.name)),
+                    admins=controls.admins(c, s),
+                    ai=aisettings.profile(c, s.name, config.ai_defaults()) if s.valid else None,
+                ))
+            return templates.TemplateResponse(request, "panel.html", dict(
+                server=st, user="owner", rows=rows, accounts=accounts.list_accounts(c),
+                usage=db.usage_summary(c), total=sum(r["cost"] or 0 for r in db.usage_summary(c)),
+                message=request.session.pop("message", None), error=request.session.pop("error", None),
+                console=list(console), ollama_key=servicekeys.describe(c, "ollama", config.ollama_key_env),
+                claude_key=servicekeys.describe(c, "claude", config.api_key_env),
+                tasks=aisettings.TASKS, task_help=aisettings.TASK_HELP,
+                models=aisettings.MODELS + aisettings.OLLAMA_SUGGESTIONS, efforts=aisettings.EFFORTS, prices=pricing_table(),
             ))
-        return templates.TemplateResponse(request, "panel.html", dict(
-            server=st, user="owner", rows=rows, accounts=accounts.list_accounts(c),
-            usage=db.usage_summary(c), total=sum(r["cost"] or 0 for r in db.usage_summary(c)),
-            message=request.session.pop("message", None), error=request.session.pop("error", None),
-            console=list(console), ollama_key=servicekeys.describe(c, "ollama", config.ollama_key_env),
-            claude_key=servicekeys.describe(c, "claude", config.api_key_env), tasks=aisettings.TASKS, task_help=aisettings.TASK_HELP,
-            models=aisettings.MODELS + aisettings.OLLAMA_SUGGESTIONS, efforts=aisettings.EFFORTS, prices=pricing_table(),
-        ))
 
     @app.post("/console")
     def console_command(request: Request, command: str = Form("")):
@@ -111,7 +118,7 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
            effort: str = Form(""), thinking: str = Form("")):
         def do():
             s = story(name)
-            result = aisettings.set_task(conn(), s.name, task, config.ai_defaults(), model=model or None,
+            result = on_db(aisettings.set_task, s.name, task, config.ai_defaults(), model=model or None,
                                          effort=effort or None, thinking=thinking or None)
             return f"'{s.display_name}' {task}: {result.describe()}."
         return action(request, do)
@@ -120,9 +127,9 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
     def claude_key(request: Request, token: str = Form(""), clear: str = Form("")):
         def do():
             if clear:
-                servicekeys.clear_key(conn(), "claude")
+                on_db(servicekeys.clear_key, "claude")
                 return f"Removed the pasted Claude API key; ${config.api_key_env} is used if it is set."
-            servicekeys.set_key(conn(), "claude", token)
+            on_db(servicekeys.set_key, "claude", token)
             return "Claude API key saved. It is used from the next prompt."
         return action(request, do)
 
@@ -130,9 +137,9 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
     def ollama_key(request: Request, token: str = Form(""), clear: str = Form("")):
         def do():
             if clear:
-                servicekeys.clear_key(conn(), "ollama")
+                on_db(servicekeys.clear_key, "ollama")
                 return "Removed the Ollama Cloud token."
-            servicekeys.set_key(conn(), "ollama", token)
+            on_db(servicekeys.set_key, "ollama", token)
             return "Ollama Cloud token saved. Choose an ollama: model for a story's tasks to use it."
         return action(request, do)
 
@@ -140,7 +147,7 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
     def ai_passes(request: Request, name: str = Form(""), passes: int = Form(2)):
         def do():
             s = story(name)
-            aisettings.set_action_passes(conn(), s.name, passes)
+            on_db(aisettings.set_action_passes, s.name, passes)
             return f"'{s.display_name}' Actions now take {passes} AI pass{'es' if passes == 2 else ''}."
         return action(request, do)
 
@@ -148,7 +155,7 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
     def ai_reset(request: Request, name: str = Form("")):
         def do():
             s = story(name)
-            aisettings.reset(conn(), s.name)
+            on_db(aisettings.reset, s.name)
             return f"'{s.display_name}' uses the AI defaults from coose.toml again."
         return action(request, do)
 
@@ -169,22 +176,22 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
     @app.post("/run")
     def run(request: Request, name: str = Form("")):
         def do():
-            if controls.story_cap_reached(conn(), story(name)):
+            if on_db(controls.story_cap_reached, story(name)):
                 raise controls.ControlError(f"'{name}' has reached its cap. Raise or clear it first.")
-            return f"Now running '{stories.run_story(conn(), config.stories_dir, name).display_name}'."
+            return f"Now running '{on_db(stories.run_story, config.stories_dir, name).display_name}'."
         return action(request, do)
 
     @app.post("/pause")
     def pause(request: Request):
-        return action(request, lambda: (stories.pause(conn()), "Story paused.")[1])
+        return action(request, lambda: (on_db(stories.pause), "Story paused.")[1])
 
     @app.post("/resume")
     def resume(request: Request):
         def do():
-            st = stories.status(conn())
-            if st.story and controls.story_cap_reached(conn(), story(st.story)):
+            st = on_db(stories.status)
+            if st.story and on_db(controls.story_cap_reached, story(st.story)):
                 raise controls.ControlError(f"'{st.story}' has reached its cap. Raise or clear it first.")
-            stories.resume(conn())
+            on_db(stories.resume)
             return "Story resumed."
         return action(request, do)
 
@@ -202,10 +209,10 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
         def do():
             s = story(name)
             if clear:
-                controls.clear_cap(conn(), s.name)
+                on_db(controls.clear_cap, s.name)
                 return f"'{s.display_name}' has no cap now."
-            controls.set_cap(conn(), s, number(actions), number(rounds))
-            return f"'{s.display_name}': {controls.describe_cap(conn(), s)}."
+            on_db(controls.set_cap, s, number(actions), number(rounds))
+            return f"'{s.display_name}': {on_db(controls.describe_cap, s)}."
         return action(request, do)
 
     @app.post("/schedule")
@@ -214,9 +221,9 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
         def do():
             s = story(name)
             if clear:
-                controls.clear_schedule(conn(), s.name)
+                on_db(controls.clear_schedule, s.name)
                 return f"'{s.display_name}' has no schedule now."
-            span = controls.add_span(conn(), s.name, days, start, end)
+            span = on_db(controls.add_span, s.name, days, start, end)
             return f"'{s.display_name}' opens {span.describe()}."
         return action(request, do)
 
@@ -225,9 +232,9 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
         def do():
             s = story(name)
             if remove:
-                controls.remove_admin(conn(), username.strip(), s.name)
+                on_db(controls.remove_admin, username.strip(), s.name)
                 return f"'{username}' is no longer a story admin of '{s.display_name}'."
-            controls.add_admin(conn(), username.strip(), s.name)
+            on_db(controls.add_admin, username.strip(), s.name)
             return f"'{username}' is now a story admin of '{s.display_name}'."
         return action(request, do)
 
@@ -236,12 +243,12 @@ def create_panel(config: Config, password: str, secret_key: str | None = None) -
         def do():
             name = username.strip()
             if do_what == "remove":
-                accounts.delete_account(conn(), name)
+                on_db(accounts.delete_account, name)
                 return f"Removed account '{name}'."
             if do_what == "password":
-                accounts.set_password(conn(), name, password)
+                on_db(accounts.set_password, name, password)
                 return f"Password changed for '{name}'."
-            accounts.create_account(conn(), name, password)
+            on_db(accounts.create_account, name, password)
             return f"Created account '{name}'."
         return action(request, do)
 
