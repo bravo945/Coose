@@ -34,8 +34,9 @@ import os
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cache
 from pathlib import Path
-from typing import Callable, Literal, Protocol
+from typing import Callable, Literal, Protocol, get_args, get_origin
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -272,13 +273,69 @@ OUTPUT_RULES = (
 )
 
 
-def read_output(text: str) -> NarratorOutput:
-    """The JSON object in a reply, read against the shared shape."""
+def part_model(part: str) -> type[BaseModel]:
+    """The model behind one part of the shared shape, e.g. "answer" -> QuestionAnswer."""
+    return get_args(NarratorOutput.model_fields[part].annotation)[0]
+
+
+@cache
+def part_schema(part: str) -> dict:
+    """A schema for a reply with only `part` in it, for services that hold a model to one while it writes.
+
+    It is small and flat (no references, descriptions or defaults), since the
+    full schema with its descriptions is already in the system prompt."""
+    schema = part_model(part).model_json_schema()
+    defs = schema.get("$defs", {})
+
+    def flat(node: dict) -> dict:
+        if "$ref" in node:
+            return flat(defs[node["$ref"].rsplit("/", 1)[-1]])
+        out = {k: node[k] for k in ("type", "enum") if k in node}
+        if "items" in node:
+            out["items"] = flat(node["items"])
+        if "properties" in node:
+            out["properties"] = {k: flat(v) for k, v in node["properties"].items()}
+            out["required"] = list(node["properties"])
+        return out
+
+    return {"type": "object", "properties": {part: flat(schema)}, "required": [part]}
+
+
+def reply_outline(part: str) -> str:
+    """The shape of a reply in one short line, for smaller models that lose track of the long schema."""
+    def outline(node: dict):
+        if node["type"] == "object":
+            return {k: outline(v) for k, v in node["properties"].items()}
+        if node["type"] == "array":
+            return [outline(node["items"])]
+        return " | ".join(node["enum"]) if "enum" in node else node["type"]
+    return json.dumps(outline(part_schema(part)))
+
+
+def read_part(text: str, part: str) -> BaseModel:
+    """The `part` of the JSON object in a reply.
+
+    Only that part is checked, so a model that puts something odd in the parts
+    it should leave null is still understood. Smaller models also tend to
+    leave out the outer layer or empty lists; both are filled in."""
     text = (text or "").strip()
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("there is no JSON object in the reply")
-    return NarratorOutput.model_validate_json(text[start:end + 1])
+    data = json.loads(text[start:end + 1], strict=False)
+    model = part_model(part)
+    value = data.get(part)
+    if not isinstance(value, dict):
+        # The part's own fields at the top level. An Answer's is itself called "answer".
+        needed = {k for k, f in model.model_fields.items() if get_origin(f.annotation) is not list}
+        if not (needed or set(model.model_fields)) <= data.keys():
+            raise ValueError(f"the `{part}` part is missing or null")
+        value = data
+    value = dict(value)
+    for name, field in model.model_fields.items():
+        if get_origin(field.annotation) is list and value.get(name) is None:
+            value[name] = []
+    return model.model_validate(value)
 
 
 # --- Context ------------------------------------------------------------------
@@ -492,14 +549,12 @@ class ClaudeNarrator:
             content = [{"type": "text", "text": content}]
         messages = [{"role": "user", "content": content + [{"type": "text", "text": ONLY.format(field=part)}]}]
         for attempt in (1, 2):
-            text = self._request(label, task, premise, messages)
+            text = self._request(label, task, premise, messages, part)
             try:
-                result = getattr(read_output(text), part, None)
-                if result is None:
-                    raise ValueError(f"the `{part}` part is missing or null")
-                return result
+                return read_part(text, part)
             except (ValueError, ValidationError) as e:
-                log.warning("Unreadable %s reply (attempt %d): %s", label, attempt, str(e)[:300])
+                log.warning("Unreadable %s reply (attempt %d): %s\nThe reply began: %r", label, attempt,
+                            str(e)[:300], (text or "")[:500])
                 messages = messages + [
                     {"role": "assistant", "content": text or "(empty)"},
                     {"role": "user", "content": f"That reply couldn't be read: {str(e)[:500]}\n\nReply again with "
@@ -507,11 +562,11 @@ class ClaudeNarrator:
                 ]
         raise NarratorError("the narrator's reply couldn't be read")
 
-    def _request(self, label: str, task: str, premise: PremiseText, messages: list[dict]) -> str:
+    def _request(self, label: str, task: str, premise: PremiseText, messages: list[dict], part: str) -> str:
         """Send one request and return the reply's text."""
         settings = self.profile().for_task(task)
         if aisettings.is_ollama(settings.model):
-            return self._ollama_request(label, task, settings, premise, messages)
+            return self._ollama_request(label, task, settings, premise, messages, part)
         import anthropic
 
         kwargs = dict(
@@ -555,8 +610,9 @@ class ClaudeNarrator:
         return "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
 
     def _ollama_request(self, label: str, task: str, settings: aisettings.TaskSettings, premise: PremiseText,
-                        messages: list[dict]) -> str:
-        """One request to Ollama Cloud's chat API. Returns the reply's text."""
+                        messages: list[dict], part: str) -> str:
+        """One request to Ollama's chat API, on Ollama Cloud or the owner's own `ollama_host`.
+        Returns the reply's text."""
         import httpx
 
         key = self.ollama_key()
@@ -571,7 +627,10 @@ class ClaudeNarrator:
             if not isinstance(content, str):
                 content = "\n\n".join(b.get("text", "") for b in content)
             chat.append({"role": m["role"], "content": content})
-        body = {"model": model, "messages": chat, "stream": False, "format": "json",
+        chat[-1]["content"] += f"\n\nReply in exactly this shape:\n{reply_outline(part)}"
+        # An Ollama of one's own holds the model to a schema; Ollama Cloud doesn't support that.
+        cloud = httpx.URL(self.ollama_host).host in ("ollama.com", "www.ollama.com")
+        body = {"model": model, "messages": chat, "stream": False, "format": "json" if cloud else part_schema(part),
                 "options": {"num_predict": OLLAMA_MAX_TOKENS}}
         think = ollama_think(model, settings)
         if think is not None:

@@ -11,7 +11,8 @@ from typer.testing import CliRunner
 
 from coose import aisettings, game, servicekeys
 from coose.cli import app as cli
-from coose.narrator import ClaudeNarrator, NarratorError, QuestionAnswer, Scene
+from coose.narrator import (ClaudeNarrator, NarratorError, NarratorOutput, QuestionAnswer, Scene, part_schema,
+                            read_part)
 from coose.web.panel import create_panel
 
 
@@ -35,12 +36,12 @@ def fake_ollama(seen: list, content: str, status: int = 200, done_reason: str = 
     return httpx.MockTransport(handler)
 
 
-def narrator(transport, model="ollama:gpt-oss:120b", key="tok-123", usage=None, **task):
+def narrator(transport, model="ollama:gpt-oss:120b", key="tok-123", usage=None, host="https://ollama.com", **task):
     profile = aisettings.Profile({t: aisettings.TaskSettings(model, task.get("effort", "medium"),
                                                              task.get("thinking", "on"))
                                   for t in aisettings.TASKS})
     return ClaudeNarrator("claude-haiku-5-5", "medium", "NO_SUCH_KEY", usage_log=usage, profile=lambda: profile,
-                          ollama_key=lambda: key, ollama_transport=transport)
+                          ollama_key=lambda: key, ollama_host=host, ollama_transport=transport)
 
 
 def test_ollama_models_are_accepted(conn):
@@ -105,6 +106,42 @@ def test_ollama_errors_become_narrator_errors(premise_scene):
         narrator(fake_ollama([], "", status=404)).question(premise, scene, "Hm?")
     with pytest.raises(NarratorError, match="ran too long"):
         narrator(fake_ollama([], "{", done_reason="length")).question(premise, scene, "Hm?")
+
+
+def test_own_ollama_is_held_to_a_schema(premise_scene):
+    premise, scene = premise_scene
+    seen = []
+    answer = reply("answer", {"answer": "Yes.", "new_characters": [], "present": []})
+    narrator(fake_ollama(seen, answer), model="ollama:gemma4:12b", host="http://100.64.0.1:11434").question(
+        premise, scene, "Hm?")
+    assert seen[0].url == "http://100.64.0.1:11434/api/chat"
+    body = json.loads(seen[0].content)
+    assert body["format"] == part_schema("answer")
+    assert body["format"]["properties"]["answer"]["required"] == ["answer", "new_characters", "present"]
+    assert "Reply in exactly this shape" in body["messages"][-1]["content"]
+
+
+def test_every_part_has_a_flat_schema():
+    for part in NarratorOutput.model_fields:
+        schema = part_schema(part)
+        assert schema["required"] == [part] and "$ref" not in json.dumps(schema)
+
+
+@pytest.mark.parametrize("text", [
+    '{"answer": "Yes."}',                                                # the outer layer left out
+    '{"responder": null, "author": null, "answer": "Yes.", "round": null}',  # what gemma4:12b really sent
+    '{"answer": {"answer": "Yes."}}',                                    # empty lists left out
+    '{"answer": {"answer": "Yes.", "present": null}, "author": {}}',     # junk in another part
+    '```json\n{"answer": {"answer": "Yes.", "new_characters": []}}\n```',
+])
+def test_small_slips_in_a_reply_are_understood(text):
+    assert read_part(text, "answer") == QuestionAnswer(answer="Yes.", new_characters=[], present=[])
+
+
+@pytest.mark.parametrize("text", ["", "Yes.", "{}", '{"answer": null}', '{"answer": {"present": []}}'])
+def test_replies_without_the_part_are_still_refused(text):
+    with pytest.raises(ValueError):
+        read_part(text, "answer")
 
 
 def test_ollama_key_command(config, conn):
