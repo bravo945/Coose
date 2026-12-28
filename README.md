@@ -91,6 +91,8 @@ coose ai ollama-key --clear                               # forget the stored to
 
 The token is kept in the server database, never in `coose.toml` or a story folder; without one, Coose falls back to the `OLLAMA_API_KEY` environment variable. Ollama models can be mixed with Claude models task by task. `--thinking off` turns their thinking off; effort only matters for `gpt-oss` models, which take it as their reasoning level. Ollama Cloud is billed by its own plan, so `coose usage` counts its tokens but shows no dollar cost. Open models follow Coose's reply format less reliably than Claude: Coose retries a reply it can't read once, and if a model keeps failing, pick a larger one.
 
+To use an Ollama of your own (or a friend's, over Tailscale) instead of Ollama Cloud, set `ollama_host = "http://<address>:11434"` under `[ai]` in `coose.toml` and restart `coose serve`. Coose still wants a token, but any text will do; whatever is set is sent to that address, so don't leave a real Ollama Cloud token there. The Premise has to fit in the model's context, so raise Ollama's context length (64,000 is a good start).
+
 ### Story admins, caps and schedules
 
 ```sh
