@@ -9,7 +9,7 @@ from typing import Optional
 
 import typer
 
-from . import accounts, aisettings, controls, db, rounds, servicekeys, stories
+from . import accounts, aisettings, controls, db, maps, rounds, servicekeys, stories
 from .config import Config
 
 app = typer.Typer(help="Run and manage a Coose server.", no_args_is_help=True)
@@ -336,6 +336,37 @@ def run(story: str) -> None:
     except stories.StoryError as e:
         _fail(str(e))
     typer.echo(f"Now running '{s.display_name}'.")
+
+
+@app.command("map")
+def show_map(
+    story: str,
+    start: Optional[str] = typer.Argument(None, metavar="[FROM]", help="A place, or e.g. '200 m west of Drastead'."),
+) -> None:
+    """Check a story's maps. With FROM, show what the narrator is told about the surroundings of that spot."""
+    found = _story(story)
+    problems = maps.load_maps(found.path)[1]
+    for problem in problems:
+        typer.secho(problem, fg=typer.colors.RED, err=True)
+    sconn = stories.open_story_db(found)
+    try:
+        atlas = maps.atlas(found.path, sconn)
+    finally:
+        sconn.close()
+    if start:
+        point = atlas.resolve(start)
+        if point is None:
+            _fail(f"No place on the maps matches '{start}'.")
+        typer.echo(maps.describe_for_scene(atlas, "Someone", point))
+    else:
+        for m in atlas.maps:
+            typer.echo(f"{m.name}: {m.width} x {len(m.rows)} cells of {m.cell}"
+                       + (f", zooms into {m.inside}" if m.inside else ""))
+            typer.echo("  " + ", ".join(p.name for p in atlas.places(m)))
+        if not atlas and not problems:
+            typer.echo(f"{story} has no maps. Add one to {maps.MAPS_DIR}/.")
+    if problems:
+        raise typer.Exit(1)
 
 
 @app.command("pause")

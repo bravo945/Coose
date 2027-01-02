@@ -18,7 +18,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import game, lore
+from . import game, lore, maps
 from .game import _get, _set, _write_lock
 
 SNAPSHOT_DIR = Path(".coose") / "snapshots"
@@ -282,7 +282,8 @@ def rollback(story_path: Path, conn: sqlite3.Connection, number: int) -> None:
 
 # --- What the round-change pass reads ---------------------------------------------
 
-def round_context(conn: sqlite3.Connection, settings: game.Settings, story_title: str, online_ids: set[int]) -> str:
+def round_context(conn: sqlite3.Connection, settings: game.Settings, story_title: str, online_ids: set[int],
+                  atlas: maps.Atlas | None = None) -> str:
     from .narrator import format_minutes  # narrator imports game; keep this module importable on its own
 
     skip = longest_skip(conn)
@@ -316,6 +317,11 @@ def round_context(conn: sqlite3.Connection, settings: game.Settings, story_title
         lines.append(f"- {c.name} ({status}) | location: {c.location or 'unspecified'} | condition: {c.condition}"
                      f" | inventory: {', '.join(c.inventory) or 'nothing'}"
                      + (f" | collective, parts: {game.describe_parts(c.parts) or 'one body'}" if c.collective else ""))
+    if atlas:
+        lines.append("# Map (objective, measured by the game)\nWhere everyone is. When you change a character's "
+                     "location, start it with a place's exact name, or a distance from one such as '2 km north of "
+                     "<place>', so the game can place them.\n"
+                     + maps.describe_for_round(atlas, characters, {s.character_id for s in skips}))
     events = round_events(conn)
     lines.append("# This round's events, in order\n"
                  + ("\n".join(f"[{name} {kind}] {text}" for name, kind, text in events) or "(nothing happened)"))

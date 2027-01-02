@@ -1,0 +1,20 @@
+{# One map for story admins. Players never see it. `d` comes from maps.drawing(). #}
+{% set left, top, width, height = d.box %}
+<figure class="map stack">
+    <figcaption><strong>{{ d.map.name }}</strong> <small>one cell = {{ d.map.cell }}, north is up{% if d.map.inside %}, zooms into {{ d.map.inside }}{% endif %}</small></figcaption>
+    <svg viewBox="{{ left }} {{ top }} {{ width }} {{ height }}" style="--map-text: {{ [width, height * 1.6] | max / 60 }}px" role="img" aria-label="Map of {{ d.map.name }}">
+        <rect class="map__ground" width="{{ d.map.width }}" height="{{ d.map.rows | length }}"/>
+        {% for r in d.runs %}<rect class="map__{{ r.colour }}" x="{{ r.x }}" y="{{ r.y }}" width="{{ r.width }}" height="1"><title>{{ r.name }}</title></rect>
+        {% endfor %}
+        {% for p in d.marked %}<g transform="translate({{ p.point[0] + 0.5 }} {{ p.point[1] + 0.5 }})"><title>{{ p.name }}: {{ p.what }}</title><path class="map__mark" d="M0 -.45L.45 0L0 .45L-.45 0Z"/><text y="1.1" dy=".5em">{{ p.name }}</text></g>
+        {% endfor %}
+        {% for p in d.people %}<g transform="translate({{ p.x + 0.5 }} {{ p.y + 0.5 }})"><title>{{ p.names | join(", ") }}</title><circle class="map__person" r=".4"/><text class="map__name" y="-.6">{{ p.names | join(", ") }}</text></g>
+        {% endfor %}
+    </svg>
+    <ul class="map__legend">
+        {% for p in d.legend %}<li><span class="map__key map__{{ p.colour }}"></span><span><strong>{{ p.name }}</strong>{% if p.barrier %} (barrier){% endif %}{% if p.what %}: {{ p.what }}{% endif %}</span></li>
+        {% endfor %}
+        {% for p in d.marked %}<li><span class="map__key map__key--mark"></span><span><strong>{{ p.name }}</strong> (added in play){% if p.what %}: {{ p.what }}{% endif %}</span></li>
+        {% endfor %}
+    </ul>
+</figure>

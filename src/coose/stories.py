@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from . import admin, db, game, rounds
+from . import admin, db, game, maps, rounds
 
 REQUIRED_DIRS = ("Premise", "Rulebook", "Characters")
 SETTINGS_PATH = Path("Rulebook") / "Settings.yaml"
@@ -77,6 +77,7 @@ def load_story(path: Path) -> Story:
                     story.problems.append(f"{SETTINGS_PATH}: {e}")
             else:
                 story.problems.append(f"{SETTINGS_PATH} must be a set of 'key: value' lines")
+    story.problems += maps.load_maps(path)[1]
     return story
 
 

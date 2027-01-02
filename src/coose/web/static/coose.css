@@ -47,5 +47,30 @@
     .msg--tint-2 { background: color-mix(in srgb, var(--green) 26%, transparent); }
     .msg--tint-3 { background: color-mix(in srgb, var(--red) 22%, transparent); }
 
+    /* Maps, on the story admin's page. Each place cycles through eight colours;
+       the legend and the hover titles name them. */
+    .map { margin: 0; padding: var(--space-4); border: var(--border); }
+    .map svg { shape-rendering: crispEdges; inline-size: 100%; max-block-size: 75vh; background: var(--canvas); }
+    .map__ground { fill: var(--surface-2); }
+    .map text { font-size: var(--map-text); fill: var(--text-muted); text-anchor: middle;
+                paint-order: stroke; stroke: var(--canvas); stroke-width: calc(var(--map-text) / 5); }
+    .map text.map__name { fill: var(--text); }
+    .map__person { fill: var(--text); stroke: var(--canvas); stroke-width: .1; }
+    .map__mark { fill: var(--gold); stroke: var(--canvas); stroke-width: .1; }
+    .map__legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+                   gap: var(--space-2) var(--space-4); list-style: none; padding: 0; margin: 0; }
+    .map__legend li { display: flex; gap: var(--space-2); align-items: baseline; }
+    .map__key { flex: none; inline-size: .8em; block-size: .8em; background: var(--map-colour); }
+    .map__key--mark { background: var(--gold); transform: rotate(45deg) scale(.8); }
+    .map__0 { --map-colour: color-mix(in srgb, var(--blue) 75%, var(--canvas)); }
+    .map__1 { --map-colour: color-mix(in srgb, var(--red) 65%, var(--canvas)); }
+    .map__2 { --map-colour: color-mix(in srgb, var(--green) 75%, var(--canvas)); }
+    .map__3 { --map-colour: color-mix(in srgb, var(--gold) 65%, var(--canvas)); }
+    .map__4 { --map-colour: color-mix(in srgb, var(--blue) 50%, var(--red)); }
+    .map__5 { --map-colour: color-mix(in srgb, var(--text) 45%, var(--canvas)); }
+    .map__6 { --map-colour: color-mix(in srgb, var(--green) 50%, var(--blue)); }
+    .map__7 { --map-colour: color-mix(in srgb, var(--red) 50%, var(--gold)); }
+    .map svg rect[class^="map__"]:not(.map__ground) { fill: var(--map-colour); }
+
     .doc { white-space: pre-wrap; }
 }

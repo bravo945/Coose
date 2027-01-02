@@ -18,7 +18,7 @@
             <li>
                 <strong>{{ c.name }}</strong>{% if c.collective %} <span class="badge">Collective</span>{% endif %}{% if not c.alive %} <span class="badge">Dead</span>{% endif %}
                 {% if c.id in online %}<span class="badge badge--info">Player here</span>{% endif %}
-                <br><small>{{ c.location or "?" }} · {{ c.condition }} · {{ counts.get(c.id, 0) }} playing</small>
+                <br><small>{{ c.location or "?" }} {% if where.get(c.id) %}· on the map: {{ where[c.id] }} {% endif %}· {{ c.condition }} · {{ counts.get(c.id, 0) }} playing</small>
             </li>
             {% endfor %}
         </ul>
@@ -44,6 +44,8 @@
             <button class="btn btn--solid" type="submit">Send</button>
             <small>/intervene and /rewrite ask the AI and can take a little while.</small>
         </form>
+        {% for problem in map_problems %}<p class="alert alert--bad" role="alert">{{ problem }}</p>{% endfor %}
+        {% for d in maps %}{% include "_map.html" %}{% endfor %}
         <details><summary>All commands</summary><pre class="doc">{{ help }}</pre></details>
     </section>
 </div>
