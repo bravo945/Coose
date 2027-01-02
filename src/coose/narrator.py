@@ -75,6 +75,11 @@ for one whose player is away keep to what the note allows.
 Characters are how the game keeps track of people. When a person who is likely to matter again enters the \
 scene, add them as a new character, even if nobody knows their name yet: call them what the acting character \
 would, such as "Front gate guard" or "The lookout". Never add someone who is already listed under People.
+
+When a request has a Map section, the game measured its distances, directions and walking times: they are right, \
+so never contradict them. Judge by them how long movement takes and what can be seen, heard or reached. \
+A map is only a sketch, so what it doesn't show may still exist. Players don't see it: \
+describe distance the way their character would judge it, and never mention a place they have no way of knowing about.
 """
 
 PremiseText = str
@@ -117,6 +122,13 @@ class NewCharacter(BaseModel):
     location: str = Field(description="Where they are now.")
 
 
+class NewPlace(BaseModel):
+    name: str = Field(description="What the place is called, e.g. 'Abandoned delivery van'.")
+    description: str = Field(description="What it is, in one short sentence.")
+    position: str = Field(default="", description="Where it is, in the same form as the character's `position`. "
+                          "Empty if it is where the character ends up.")
+
+
 class AuthorResult(BaseModel):
     narration: str = Field(
         description="What the acting character perceives, second person, present tense. Only what they could notice."
@@ -127,6 +139,12 @@ class AuthorResult(BaseModel):
         "narration only covers its start; long actions become a time skip."
     )
     location: str = Field(description="The character's location afterwards, or empty if unchanged.")
+    position: str = Field(
+        default="",
+        description="Only when the scene has a Map and the character moved: where they end up, measured from a "
+        "place on the map by its exact name, e.g. 'Drastead gate' or '200 m west of Drastead gate'. For a journey, "
+        "where it ends. Empty if they stayed where they were.",
+    )
     condition: str = Field(description="The character's new condition, or empty if unchanged.")
     inventory_add: list[str] = Field(description="Items the character gains.")
     inventory_remove: list[str] = Field(description="Items the character loses or uses up, by exact name.")
@@ -144,6 +162,11 @@ class AuthorResult(BaseModel):
     present: list[str] = Field(
         default_factory=list,
         description=PRESENT_FIELD,
+    )
+    new_places: list[NewPlace] = Field(
+        default_factory=list,
+        description="Only when the scene has a Map: lasting places you invented that aren't on it and that someone "
+        "could come back to, so they stay put. Usually empty.",
     )
     parts: list[Part] = Field(default_factory=list, description=PARTS_FIELD)
 
@@ -327,7 +350,7 @@ def read_part(text: str, part: str) -> BaseModel:
     value = data.get(part)
     if not isinstance(value, dict):
         # The part's own fields at the top level. An Answer's is itself called "answer".
-        needed = {k for k, f in model.model_fields.items() if get_origin(f.annotation) is not list}
+        needed = {k for k, f in model.model_fields.items() if f.is_required() and get_origin(f.annotation) is not list}
         if not (needed or set(model.model_fields)) <= data.keys():
             raise ValueError(f"the `{part}` part is missing or null")
         value = data
@@ -353,6 +376,8 @@ class Scene:
     recent: list[game.Message]
     round_number: int = 1
     people: list[str] = field(default_factory=list)  # one line per other character; see describe_people
+    map: str = ""  # what is around the character, measured; see maps.py
+    witness_distances: dict[int, str] = field(default_factory=dict)  # character id -> how far from the action
 
     def render(self) -> str:
         c = self.character
@@ -376,6 +401,8 @@ class Scene:
                 "Hidden needs (never state these words or any numbers to the player; let them show through "
                 "how the character feels):\n" + "\n".join(f"- {n}: {lvl}" for n, lvl in self.need_levels.items())
             )
+        if self.map:
+            lines.append(f"# Map (objective, measured by the game, never shown to players)\n{self.map}")
         lines.append("# People (characters the game tracks; never add these again)\n"
                      + ("\n".join(self.people) or "(nobody else yet)"))
         if self.recent:
@@ -409,6 +436,8 @@ def load_premise(story_path: Path) -> PremiseText:
             continue
         for f in sorted(root.rglob("*.md"), key=lambda p: str(p).lower()):
             rel = f.relative_to(story_path)
+            if "Maps" in rel.parts:
+                continue  # measured and described scene by scene; see maps.py
             if "AI Additions" in rel.parts:
                 if f.name.lower() != "readme.md":
                     additions.append(f"## {rel}\n{f.read_text(encoding='utf-8').strip()}")
@@ -419,15 +448,17 @@ def load_premise(story_path: Path) -> PremiseText:
 
 
 def describe_people(others: list[game.Character], here_ids: set[int], status: dict[int, str],
-                    absent_mode: str = "speak_only") -> list[str]:
+                    absent_mode: str = "speak_only", distances: dict[int, str] | None = None) -> list[str]:
     """One line per other living character for the scene: who is right here, and who may be voiced.
 
-    `status` maps a character id to "online", "away" or "ai"."""
+    `status` maps a character id to "online", "away" or "ai"; `distances` to how far off they are on the map."""
     lines = []
     for o in sorted(others, key=lambda c: (c.id not in here_ids, c.name.lower())):
         words = o.description.split()
         short = " ".join(words[:40]) + (" ..." if len(words) > 40 else "")
         where = "HERE with them" if o.id in here_ids else f"at {o.location or 'unspecified'}"
+        if o.id not in here_ids and (distances or {}).get(o.id):
+            where += f" ({distances[o.id]})"
         who = {"online": "played by an online player: never write their words or decisions",
                "away": f"player away: {ABSENT_INSTRUCTIONS.get(absent_mode, ABSENT_INSTRUCTIONS['speak_only'])}",
                }.get(status.get(o.id, "ai"), "nobody plays them: you voice them")
@@ -442,13 +473,15 @@ class NarratorError(RuntimeError):
     """The AI couldn't produce a result. Nothing was applied."""
 
 
-def describe_others(others: list[game.Character]) -> str:
+def describe_others(others: list[game.Character], distances: dict[int, str] | None = None) -> str:
     lines = []
     for o in others:
         words = o.description.split()
         short = " ".join(words[:60]) + (" ..." if len(words) > 60 else "")
         group = f" | collective, parts: {game.describe_parts(o.parts) or 'one body'}" if o.collective else ""
-        lines.append(f"- {o.name} | location: {o.location or 'unspecified'} | condition: {o.condition}{group} | {short}")
+        far = f" | seen from them, {distances[o.id]}" if (distances or {}).get(o.id) else ""
+        lines.append(f"- {o.name} | location: {o.location or 'unspecified'}{far} | condition: {o.condition}{group} "
+                     f"| {short}")
     return "\n".join(lines) or "(none)"
 
 
@@ -767,7 +800,7 @@ class ClaudeNarrator:
                 f"{actor.name}'s location afterwards: {result.location or actor.location or 'unspecified'}\n"
                 "Notes: " + ("; ".join(result.memory_add) or "(none)") + "\n"
                 f"What {actor.name} perceived: {result.narration}\n\n"
-                f"# Candidate witnesses\n{describe_others(others)}\n\n"
+                f"# Candidate witnesses\n{describe_others(others, scene.witness_distances)}\n\n"
                 "You are judging witnesses. Decide which of the candidate witnesses would realistically notice "
                 "any part of this action right now, by sight, sound or other senses, given where they are. Being "
                 "somewhere else usually means they notice nothing. For each witness, write what they perceive "

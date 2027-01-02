@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS characters (
     created_at    TEXT NOT NULL DEFAULT (datetime('now')),
     collective    INTEGER NOT NULL DEFAULT 0,    -- a group played as one character
     pending       INTEGER NOT NULL DEFAULT 0,    -- waiting for a story admin's approval
-    parts         TEXT NOT NULL DEFAULT '[]'     -- JSON list of {name, location, members} for a collective
+    parts         TEXT NOT NULL DEFAULT '[]',    -- JSON list of {name, location, members} for a collective
+    position      TEXT NOT NULL DEFAULT '{}'     -- JSON point on a map and the location it was for (see maps.py)
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -75,6 +76,7 @@ LATER_COLUMNS = {
         ("collective", "INTEGER NOT NULL DEFAULT 0"),
         ("pending", "INTEGER NOT NULL DEFAULT 0"),
         ("parts", "TEXT NOT NULL DEFAULT '[]'"),
+        ("position", "TEXT NOT NULL DEFAULT '{}'"),
     ],
 }
 
@@ -232,6 +234,7 @@ class Character:
     collective: bool = False
     pending: bool = False
     parts: list[dict] = field(default_factory=list)
+    position: dict = field(default_factory=dict)
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> "Character":
@@ -251,6 +254,7 @@ class Character:
             collective=bool(row["collective"]),
             pending=bool(row["pending"]),
             parts=json.loads(row["parts"]),
+            position=json.loads(row["position"]),
         )
 
     def can_be_played_by(self, username: str) -> bool:
@@ -356,7 +360,8 @@ def gather(conn: sqlite3.Connection, character: Character, names: list[str]) -> 
         for other in other_characters(conn, character.id):
             if other.name.lower() in wanted and other.location != character.location:
                 with conn:
-                    conn.execute("UPDATE characters SET location = ? WHERE id = ?", (character.location, other.id))
+                    conn.execute("UPDATE characters SET location = ?, position = ? WHERE id = ?",
+                                 (character.location, json.dumps(character.position), other.id))
                 moved.append(other)
     return moved
 

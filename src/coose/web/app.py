@@ -6,6 +6,7 @@ import secrets
 import time
 from datetime import datetime
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import asyncio
@@ -19,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import accounts, admin, aisettings, controls, db, game, rounds, stories
+from .. import accounts, admin, aisettings, controls, db, game, maps, rounds, stories
 from ..config import Config
 from ..narrator import (RECENT_MESSAGES, AuthorResult, ClaudeNarrator, Narrator, NarratorError, NewCharacter, Scene,
                         describe_people, format_minutes, load_premise)
@@ -166,6 +167,9 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
         here = {c.id for c in game.characters_here(sconn, character)}
         status = {o.id: "ai" if o.owner is None else ("online" if hub.active(story.name, o.id) else "away")
                   for o in others}
+        atlas = maps.atlas(story.path, sconn)
+        points = maps.locate(atlas, [character, *others]) if atlas else {}
+        at = points.get(character.id)
         return Scene(
             story=story.display_name,
             world_time=game.world_time(sconn, settings),
@@ -175,7 +179,9 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
             need_levels=game.need_levels(sconn, character, settings),
             recent=game.recent_messages(sconn, character.id, limit=RECENT_MESSAGES),
             round_number=rounds.current_round(sconn),
-            people=describe_people(others, here, status, settings.absent_characters),
+            people=describe_people(others, here, status, settings.absent_characters,
+                                   {o.id: atlas.between(at, points[o.id]) for o in others if at and o.id in points}),
+            map=maps.describe_for_scene(atlas, character.name, at),
         )
 
     def add_people(sconn, story, character: game.Character, new: list[NewCharacter], present: list[str]) -> list[str]:
@@ -460,6 +466,8 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
         game.add_message(sconn, character.id, "action", text, username=user)
         hub.notify(story.name, [character.id])
         others = game.other_characters(sconn, character.id)
+        atlas = maps.atlas(story.path, sconn)
+        before = maps.locate(atlas, [character, *others]).get(character.id) if atlas else None
         try:
             result = narrator.action(premise, scene, text, existing=[character.name] + [o.name for o in others])
         except NarratorError as e:
@@ -467,9 +475,10 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
             hub.notify(story.name, [character.id])
             return
         skip = result.minutes_elapsed > settings.skip_threshold_minutes
-        game.apply_action(sconn, character, game.ActionOutcome(**result.model_dump(exclude={"new_characters",
-                                                                                         "present"})),
-                          advance_clock=not skip)
+        outcome = game.ActionOutcome(**result.model_dump(exclude={"new_characters", "present", "position", "new_places"}))
+        game.apply_action(sconn, character, outcome, advance_clock=not skip)
+        if atlas:
+            maps.apply_move(sconn, atlas, character.id, before, result.position, result.new_places)
         game.add_message(sconn, character.id, "narration", result.narration)
         if add_people(sconn, story, character, result.new_characters, result.present) or result.present:
             hub.notify_story(story.name)
@@ -488,7 +497,8 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
         hub.notify(story.name, [character.id])
         if others:
             # Runs after the acting player gets their page back, so they don't wait on it.
-            background.add_task(judge_witnesses, story.name, scene, text, result, [o.id for o in others], premise)
+            background.add_task(judge_witnesses, story.name, scene, text, result, [o.id for o in others], premise,
+                                before)
         if skip_now or rounds.round_due(sconn, settings):
             background.add_task(change_round, story.name)
         background.add_task(enforce_cap_by_name, story.name)
@@ -512,7 +522,8 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
             try:
                 settings = story.game_settings()
                 online = hub.online_characters(story_name)
-                context = rounds.round_context(sconn, settings, story.display_name, online)
+                context = rounds.round_context(sconn, settings, story.display_name, online,
+                                               maps.atlas(story.path, sconn))
                 try:
                     result = narrator.round_change(load_premise(story.path), context)
                 except NarratorError as e:
@@ -585,13 +596,17 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
         return to("/")
 
     def judge_witnesses(story_name: str, scene: Scene, text: str, result: AuthorResult,
-                        candidate_ids: list[int], premise: str) -> None:
+                        candidate_ids: list[int], premise: str, began: maps.Point | None = None) -> None:
         story = stories.find_story(config.stories_dir, story_name)
         sconn = stories.open_story_db(story)
         try:
             candidates = [c for c in (game.get_character(sconn, i) for i in candidate_ids) if c and c.alive]
             if not candidates:
                 return
+            atlas = maps.atlas(story.path, sconn)
+            if atlas and began:
+                scene = replace(scene, witness_distances=witness_distances(
+                    atlas, began, game.get_character(sconn, scene.character.id), candidates))
             try:
                 reports = narrator.witnesses(premise, scene, text, result, candidates)
             except NarratorError as e:
@@ -638,6 +653,9 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
             counts = game.player_counts(sconn)
             characters = [game.Character.from_row(r) for r in sconn.execute(
                 "SELECT * FROM characters WHERE pending = 0 ORDER BY alive DESC, name COLLATE NOCASE")]
+            atlas = maps.atlas(story.path, sconn)
+            living = [c for c in characters if c.alive]
+            points = maps.locate(atlas, living) if atlas else {}
             return render(
                 request, "admin.html", story=story, log=admin.recent(sconn), characters=characters,
                 counts=counts, online=hub.online_characters(story.name),
@@ -645,6 +663,9 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
                 cap=on_db(controls.describe_cap, story), lore=admin.pending_lore(story.path),
                 waiting=game.pending_collectives(sconn),
                 removed=game.removed_players(sconn), help=admin.HELP,
+                maps=[maps.drawing(atlas, m, living, points) for m in atlas.maps],
+                where={cid: f"{atlas.describe(p)} ({p.map})" for cid, p in points.items()},
+                map_problems=maps.load_maps(story.path)[1],
             )
 
     @app.post("/admin")
@@ -682,7 +703,8 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
         if result.ai is not None:
             command, text = result.ai
             online = hub.online_characters(story.name)
-            context = rounds.round_context(sconn, story.game_settings(), story.display_name, online)
+            context = rounds.round_context(sconn, story.game_settings(), story.display_name, online,
+                                           maps.atlas(story.path, sconn))
             outcome = narrator.intervene(load_premise(story.path), context, command, text)
             result.notify = admin.apply_intervention(sconn, outcome, story.path)
             reply = outcome.reply
@@ -766,6 +788,22 @@ def create_app(config: Config, secret_key: str | None = None, narrator: Narrator
 
 def narrator_failed(e: NarratorError) -> str:
     return f"The narrator couldn't respond: {e}. Nothing changed; you can try again."
+
+
+def witness_distances(atlas: maps.Atlas, began: maps.Point, actor: game.Character,
+                      candidates: list[game.Character]) -> dict[int, str]:
+    """How far each candidate witness is from where an action began and, if it moved, where it ended."""
+    points = maps.locate(atlas, [actor, *candidates])
+    ended = points.get(actor.id, began)
+    found = {}
+    for c in candidates:
+        if c.id not in points:
+            continue
+        # Measured from the witness, so it also says which way they look.
+        start, end = (atlas.between(points[c.id], p) for p in (began, ended))
+        if start:
+            found[c.id] = f"it began {start}" + (f"; it ended {end}" if end and ended != began else "")
+    return found
 
 
 def join_names(names: list[str]) -> str:

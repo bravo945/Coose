@@ -49,6 +49,15 @@ cp -r story-template stories/my-story
 
 Write the Premise, Rulebook and characters with any tools you like, then set `display_name` and the other options in `Rulebook/Settings.yaml`. The server keeps its live data for a story in `stories/<story>/.coose/`.
 
+### Maps
+
+A story can have maps, so the narrator knows how far apart things are. Each is a YAML file in `Premise/Maps/`: a grid of symbols, what one cell measures (10 m, 1 km, a light-year), and a legend saying what each shape is. The game measures the grid and tells the narrator distances, directions and walking times in words. The format is explained in [`story-template/Premise/Maps/README.md`](story-template/Premise/Maps/README.md). Stories without maps play as before.
+
+```sh
+coose map my-story                   # check the map files and list their places
+coose map my-story "North gate"      # what the narrator is told from that spot
+```
+
 ## Running the server
 
 ```sh

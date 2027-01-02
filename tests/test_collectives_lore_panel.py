@@ -96,7 +96,8 @@ def test_old_story_databases_gain_the_new_columns(story):
     old.executescript(game.SCHEMA.replace(
         ",\n    collective    INTEGER NOT NULL DEFAULT 0,    -- a group played as one character\n"
         "    pending       INTEGER NOT NULL DEFAULT 0,    -- waiting for a story admin's approval\n"
-        "    parts         TEXT NOT NULL DEFAULT '[]'     -- JSON list of {name, location, members} for a collective",
+        "    parts         TEXT NOT NULL DEFAULT '[]',    -- JSON list of {name, location, members} for a collective\n"
+        "    position      TEXT NOT NULL DEFAULT '{}'     -- JSON point on a map and the location it was for (see maps.py)",
         ""))
     old.execute("INSERT INTO characters (name, description) VALUES ('Old', 'From before.')")
     old.commit()

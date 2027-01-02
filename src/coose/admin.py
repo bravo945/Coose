@@ -13,7 +13,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import game, lore, rounds
+from . import game, lore, maps, rounds
 from .lore import AI_ADDITIONS, pending_lore
 
 ADMIN_SCHEMA = """
@@ -35,6 +35,8 @@ Commands (out of character; players never see them):
 /kill <character>   /revive <character>
 /edit character <character>: <condition|location|description> = <text>
 /edit world <the complete new World State>
+/place <character>: <a place, or e.g. 200 m west of a place>: put them there on the map
+/unmark <place>: take a place the narrator added off the map
 /remove player <account>   /add player <account>
 /approve [name]   /reject <name>: a requested collective character, or AI-written lore in
     Premise/AI Additions (no name: list what's waiting)
@@ -150,6 +152,28 @@ def run(conn: sqlite3.Connection, story_path: Path, text: str) -> CommandResult:
         _tell(conn, character, f"Your inventory changed: {'+' if head == 'give' else '-'} {item}.")
         return CommandResult(f"{'Gave' if head == 'give' else 'Took'} {item} "
                              f"{'to' if head == 'give' else 'from'} {character.name}.", notify=[character.id])
+
+    if head == "place":
+        name, where = _split(rest, "/place <character>: <a place, or e.g. 200 m west of a place>")
+        character = _character(conn, name)
+        atlas = maps.atlas(story_path, conn)
+        if not atlas:
+            raise CommandError(f"This story has no maps. Add one to {maps.MAPS_DIR}/.")
+        point = atlas.resolve(where, origin=maps.locate(atlas, [character]).get(character.id))
+        if point is None:
+            raise CommandError(f"No place on the maps matches '{where}'. Places: "
+                               + ", ".join(p.name for m in atlas.maps for p in atlas.places(m)))
+        maps.set_position(conn, atlas, character.id, point)
+        spot = atlas.describe(point) if point.rough else where
+        return CommandResult(f"{character.name} is now placed at: {spot}, on the map {point.map}. Their written "
+                             f"location is still \"{character.location or 'unspecified'}\" "
+                             "(/edit character changes it).")
+
+    if head == "unmark":
+        if not rest or not maps.unmark(conn, rest):
+            raise CommandError(f"The narrator hasn't marked a place called '{rest}'. Places drawn in a map file "
+                               "are changed in that file.")
+        return CommandResult(f"Took {rest} off the map.")
 
     if head in ("kill", "revive"):
         if not rest:
