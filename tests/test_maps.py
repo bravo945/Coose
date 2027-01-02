@@ -1,4 +1,5 @@
 import html
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -6,7 +7,8 @@ from fastapi.testclient import TestClient
 
 from coose import accounts, admin, game, maps, rounds, stories
 from coose.cli import run_console
-from coose.narrator import AuthorResult, NewCharacter, NewPlace, WitnessReport, describe_others, load_premise, read_part
+from coose.narrator import (AuthorResult, ClaudeNarrator, NewCharacter, NewPlace, Scene, WitnessReport, describe_others,
+                            load_premise, read_part)
 from coose.web.app import create_app
 
 REGION = """
@@ -344,3 +346,21 @@ def test_a_reply_without_the_map_fields_is_still_read():
     result = read_part('{"narration": "You wait.", "minutes_elapsed": 1, "location": "", "condition": "", '
                        '"alive": true}', "author")
     assert result.position == "" and result.new_places == []
+
+
+@pytest.mark.parametrize("drawn", [True, False])
+def test_the_map_is_mentioned_again_beside_the_prompt_only_when_there_is_one(sconn, drawn):
+    narrator = ClaudeNarrator("claude-haiku-5-5", "low", "KEY")
+    asked = []
+
+    def call(label, task, premise, content, part):
+        asked.append(content[-1]["text"])
+        return SimpleNamespace(answer="Yes.", outcome="success", reasoning="", draft="")
+
+    narrator._call = call
+    mara = person(sconn, "Mara", "Market")
+    scene = Scene(story="Demo", world_time=datetime(2035, 1, 1), world_state="", working_memory=[], character=mara,
+                  need_levels={}, recent=[], map="Mara is at: Market." if drawn else "")
+    narrator.question("", scene, "How far is the gate?")
+    narrator.action("", scene, "I walk to the gate.")
+    assert ("Map section" in asked[0], "Map section" in asked[-1]) == (drawn, drawn)

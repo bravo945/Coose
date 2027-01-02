@@ -513,6 +513,15 @@ class Narrator(Protocol):
 FALLBACK_MODELS = ("claude-fable-5-2", "claude-fable-5-1", "claude-fable-5", "claude-opus-5-5", "claude-opus-5",
                    "claude-sonnet-5-5")
 
+# Said again next to the prompt when the scene has a map: smaller models forget rules this far back.
+MAP_REMINDER_QUESTION = (
+    "\n\nIf the answer touches on distance, direction or travel time, use the figures in the Map section, put the way "
+    "the character would (\"a couple of hours' walk south-east\"). If they wouldn't know, say so; never give a "
+    "figure that disagrees with the Map.")
+MAP_REMINDER_ACTION = (
+    "\n\nUse the Map section for every distance, direction and travel time: in the narration, in `minutes_elapsed` "
+    "(the walking time listed to where they go, plus whatever they do there) and in `position`.")
+
 ONLY = "Fill in only the `{field}` part of your reply; every other part is null."
 
 
@@ -745,6 +754,7 @@ class ClaudeNarrator:
             "perceives, including what the people around them say and do in response. Record what changed for "
             "the character, how much in-game time passed, who is with them now, anyone new who should become a "
             "character, and objective notes for the working memory (including anyone who would have noticed)."
+            + (MAP_REMINDER_ACTION if scene.map else "")
         )
         if self.profile().action_passes == 1:
             return self._call(
@@ -782,7 +792,8 @@ class ClaudeNarrator:
                 "know. Answer briefly, addressed to the player.\n\n"
                 "You can add people to the game's list of characters. If the player asks for someone their "
                 "character can perceive right now to be added (or asks why someone isn't listed), add them under "
-                "new_characters and say so in your answer. Never add anyone already listed under People.")}],
+                "new_characters and say so in your answer. Never add anyone already listed under People."
+                + (MAP_REMINDER_QUESTION if scene.map else ""))}],
             "answer",
         )
         if not answer.answer.strip():
